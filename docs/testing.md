@@ -6,6 +6,28 @@
 
 ## 日常入口
 
+### 2026-10-03 UI 帧快照迁移基线
+
+VS 2026 Insider Windows Debug：新增 `AYUI_UIFrameSnapshot` 16/16 用例、88/88 断言。
+覆盖文字/样式深拷贝、SVG/path recipe、嵌套控件销毁后的 worker 回放、多个独立快照、
+opaque texture 五个入口拒绝、资源/pass 拒绝及异常锁存、backend 查找/恢复、cache dirty
+保留、pixel Layer 绕过、DPI/物理 viewport、主树/overlay 顺序、populate/flush 插入点和
+后端绘制异常时路径释放。worker 测试只用独占 MockRenderer，不代表 bgfx owner 或 GPU 线程验收。
+
+```powershell
+cmake --build --preset windows-debug-vs2026-insider --target AYUI_TestGroups AYUICurveEditorTest AYEditor_UnitTests AYEditorShell_Demo AYRenderer_ContractsTests --config Debug --parallel 8
+ctest --test-dir out/build/windows-debug-vs2026-insider -L '^ui-full$' --output-on-failure --no-tests=error -j 4
+pwsh -NoProfile -File scripts/tests/verify-ui-test-inventory.ps1 -BuildDirectory out/build/windows-debug-vs2026-insider
+ctest --test-dir out/build/windows-debug-vs2026-insider -R '^(AYRenderer_ContractsTests|AYEditor_UnitTests)$' --output-on-failure --no-tests=error -j 2
+pwsh -NoProfile -File tools/ayapi/ayapi.ps1 doctor
+```
+
+完整 UI 层 13/13 CTest 分区通过；清单核验 1245 个用例，无遗漏/重复。编辑器全量与 Renderer
+Contracts 两项 CTest 同次通过；SDK doctor 0 error / 0 warning。`AYEditorShell_Demo` 及依赖
+链按 ABI 131 重编；用户手动窗口检查反馈暂未发现异常，未把它记作 agent 完成的画面/退出或
+独立提交线程性能验收。真实 GPU 快照回放、纹理 lease、preview、多窗口和 shutdown owner
+的异步集成仍是下一阶段门禁。
+
 在根仓配置 `cmake --preset windows-ui-debug`，随后执行：
 
 ```powershell

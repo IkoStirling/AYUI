@@ -3,10 +3,10 @@
 #include <cstdint>
 
 #ifndef AYUI_SOURCE_ABI_VERSION
-#define AYUI_SOURCE_ABI_VERSION 130
+#define AYUI_SOURCE_ABI_VERSION 131
 #endif
 
-static_assert(AYUI_SOURCE_ABI_VERSION == 130,
+static_assert(AYUI_SOURCE_ABI_VERSION == 131,
               "AYUI headers and target disagree; perform a full rebuild.");
 
 #define AYUI_STRINGIZE_IMPL(value) #value

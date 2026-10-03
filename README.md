@@ -14,6 +14,13 @@ AYUI 是 AliyatEngine 的保留模式（retained-mode）2D UI 模块，覆盖控
 
 AYUI 已接入根工程，`CMakeLists.txt` 会加入 `AYRuntime/AYUI`。AYRenderer 提供 `UIRenderBackend` 实现，AYUI 本身只依赖 `IRenderBackend`。
 
+2026-10-03 新增高级宿主迁移接口 `UIManager::captureFrame(metricsBackend)` / `UIFrameSnapshot`：
+主线程将普通 UI 和 SVG/path 绘制展开为独立不可变快照，可在控件销毁后由后端 owner 回放；
+`replayPopulate()` / `replayFlush()` 保留场景 Pass 插入点。原 `render()` / retained cache 默认路径不变。
+这是渲染线程迁移的第二阶段基础，不代表编辑器已经启用并行。借用纹理、资源修改、离屏
+preview/Layer pass 和后端动画明确拒绝；字体 CPU 测量服务仍需宿主同步，GPU 资源租约/owner
+队列待后续实现。契约和示例见 [design.md](design.md#ui-帧快照与线程边界2026-10-03)。
+
 已实现的主要能力：
 
 - Widget 树、命中测试、事件冒泡、焦点、鼠标捕获、拖放和多窗口 `UIManager`

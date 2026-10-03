@@ -895,6 +895,7 @@ bool Widget::recordNestedRenderIfNeeded(IRenderBackend& renderer) {
     // current commands into the parent would make later child-only dirty
     // updates replay stale content.
     if (auto* recorder = dynamic_cast<DisplayListRecorder*>(&renderer)) {
+        if (recorder->isFrameCapture()) return false;
         Widget* nested = this;
         recorder->recordAndForwardNested([nested](IRenderBackend& backend) {
             nested->render(backend);
@@ -1147,11 +1148,15 @@ void Widget::render(IRenderBackend& renderer) {
     // cannot leave it permanently absent from a container's cached order.
     if (recordNestedRenderIfNeeded(renderer)) return;
     if (!isVisible()) return;
-    if (tryRenderLayerCache(renderer)) return;
+    const auto* recorder = dynamic_cast<DisplayListRecorder*>(&renderer);
+    const bool capture = recorder != nullptr && recorder->isFrameCapture();
+    if (!capture && tryRenderLayerCache(renderer)) return;
     renderSubtreeContent(renderer);
 }
 
 void Widget::renderSubtreeContent(IRenderBackend& renderer) {
+    const auto* frameRecorder = dynamic_cast<DisplayListRecorder*>(&renderer);
+    const bool capture = frameRecorder != nullptr && frameRecorder->isFrameCapture();
     // UIRenderBackend remains an immediate per-frame submission backend:
     // beginFrame() discards prior UiItems and bgfx transient submissions.
     // The Widget-local display list below retains high-level commands only;
@@ -1164,7 +1169,7 @@ void Widget::renderSubtreeContent(IRenderBackend& renderer) {
     if (fading) {
         renderer.pushOpacity(_opacity);
     }
-    if (_displayListPolicy == DisplayListPolicy::Retained) {
+    if (!capture && _displayListPolicy == DisplayListPolicy::Retained) {
         // Style/theme swaps invalidate retained paint lazily. This avoids an
         // O(N) tree walk while guaranteeing that no cached command can replay
         // colors resolved against an older StyleManager generation.
@@ -1210,6 +1215,9 @@ void Widget::renderSubtreeContent(IRenderBackend& renderer) {
     }
     // This frame consumed the pending invalidation. Submission still occurs
     // next frame because the backend command buffer is frame-local.
+    // Capture did not repaint retained pixels or rebuild Widget-local lists.
+    // Preserve their invalidations, including on a failed partial capture.
+    if (capture) return;
     _dirtyThis = false;
     _dirtyRect = math::FRectangle();
     clearDirtyRegions();

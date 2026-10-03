@@ -10,6 +10,8 @@
 
 namespace ayt::ui {
 
+class UIFrameSnapshot;
+
 enum class DisplayListPolicy {
     Retained,
     Immediate
@@ -29,7 +31,37 @@ public:
 
 private:
     friend class DisplayListRecorder;
+    friend class UIFrameSnapshot;
     std::vector<Command> _commands;
+};
+
+/** Immutable, flattened UI commands; no Widget or producer callback survives
+ * capture. Capture must run on the UI owner. Only CPU measurement queries may
+ * reach metricsBackend, which must not be accessed concurrently during capture.
+ * Replay runs on the backend owner and does not make that backend thread-safe.
+ * Borrowed textures, resource mutation and offscreen passes are rejected before
+ * touching metricsBackend. Fonts used for replay must remain available there.
+ * This is a migration primitive, not an enabled editor render thread.
+ */
+class UIFrameSnapshot {
+public:
+    using Paint = std::function<void(IRenderBackend&)>;
+
+    UIFrameSnapshot() = default;
+    static UIFrameSnapshot capture(IRenderBackend& metricsBackend, const Paint& paint);
+    // Preserve the Renderer composite boundary: populate, scene/Pass dispatch,
+    // then flush. Both callbacks run now and are discarded before publication.
+    static UIFrameSnapshot captureComposite(IRenderBackend& metricsBackend,
+                                            const Paint& populate, const Paint& flush);
+    bool empty() const { return !_commands || _commands->empty(); }
+    size_t size() const { return _commands ? _commands->size() : 0; }
+    void replay(IRenderBackend& backend) const;
+    void replayPopulate(IRenderBackend& backend) const;
+    void replayFlush(IRenderBackend& backend) const;
+
+private:
+    std::shared_ptr<const DisplayList> _commands;
+    size_t _flushBegin = 0;
 };
 
 // Records one Widget::onRender call while forwarding it to the real backend,
@@ -42,6 +74,7 @@ public:
     DisplayListRecorder(IRenderBackend& target, DisplayList& output);
 
     bool isCacheable() const { return _cacheable; }
+    bool isFrameCapture() const { return _frameCapture; }
 
     // Some complex containers render selected children inside onRender to
     // preserve background/content/chrome order. Keep that child traversal as
@@ -51,6 +84,8 @@ public:
 
     void beginFrame() override;
     void endFrame() override;
+    void setUiScale(float scale) override;
+    float getUiScale() const override;
     void beginCanvas(const math::FRectangle& viewport) override;
     void endCanvas() override;
     void setBlendMode(BlendMode mode) override;
@@ -169,6 +204,8 @@ public:
     void invalidateLayer(LayerHandle layer,
                          const math::FRectangle& damage = math::FRectangle()) override;
     bool isLayerDirty(LayerHandle layer) const override;
+    void setLayerCacheBudgetBytes(size_t bytes) override;
+    void resetLayerCacheStats() override;
 
     AnimationHandle createAnimation(float from, float to, float duration,
                                     AnimationCurve curve = AnimationCurve::EaseOut) override;
@@ -216,14 +253,21 @@ public:
     std::string getBackendName() const override;
 
 private:
+    friend class UIFrameSnapshot;
+    DisplayListRecorder(IRenderBackend& target, DisplayList& output, bool frameCapture);
     struct RecordedPath;
     void append(DisplayList::Command command);
-    void disableCaching() { _cacheable = false; }
+    void disableCaching();
+    void requireOwnedTexture(void* handle);
+    [[noreturn]] void rejectCapture(const char* operation) const;
     std::shared_ptr<RecordedPath> findRecordedPath(PathHandle path) const;
 
     IRenderBackend& _target;
     DisplayList& _output;
     bool _cacheable = true;
+    bool _frameCapture = false;
+    mutable bool _captureFailed = false;
+    float _capturedUiScale = 1.0f;
     int _nextRecordedPathId = 1;
     std::unordered_map<int, std::shared_ptr<RecordedPath>> _recordedPaths;
 };

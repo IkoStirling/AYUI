@@ -973,6 +973,34 @@ void UIManager::render() {
     flushFrame();
 }
 
+UIFrameSnapshot UIManager::captureFrame(IRenderBackend& metricsBackend)
+{
+    const ActiveScope selfGuard(this);
+    return UIFrameSnapshot::captureComposite(metricsBackend, [this](IRenderBackend& recorder) {
+        if (!_root) return;
+        // TextMeasure/RichText and custom controls may resolve the active
+        // manager's backend instead of using their onRender argument. Route
+        // those calls through the same recorder, and restore even on failure.
+        struct BackendScope {
+            IRenderBackend*& slot;
+            IRenderBackend* previous;
+            ~BackendScope() { slot = previous; }
+        } scope{_backend, _backend};
+        _backend = &recorder;
+        recorder.beginFrame();
+        recorder.setUiScale(_effectiveScale);
+        recorder.beginCanvas(math::FRectangle(0.0f, 0.0f,
+            _physicalClientWidth, _physicalClientHeight));
+        _root->render(recorder);
+        if (_overlayRoot) _overlayRoot->render(recorder);
+        paintGhost(recorder);
+    }, [this](IRenderBackend& recorder) {
+        if (!_root) return;
+        recorder.endCanvas();
+        recorder.endFrame();
+    });
+}
+
 void UIManager::populateFrame() {
     if (!_backend || !_root) {
         return;

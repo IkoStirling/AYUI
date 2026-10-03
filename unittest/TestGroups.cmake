@@ -102,6 +102,7 @@ set(AYUI_TEST_Docking_SOURCES
 )
 
 set(AYUI_TEST_Rendering_SOURCES
+    Test_UIFrameSnapshot.cpp
     Test_RoundedFill.cpp
     Test_RenderBackend.cpp
     Test_MockBlendGradient.cpp

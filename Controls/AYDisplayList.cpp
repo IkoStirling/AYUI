@@ -1,8 +1,17 @@
 #include "AYUI/DisplayList.h"
 
 #include <utility>
+#include <stdexcept>
 
 namespace ayt::ui {
+
+namespace {
+struct ReplayPathScope {
+    IRenderBackend& backend;
+    IRenderBackend::PathHandle handle;
+    ~ReplayPathScope() { backend.releasePath(handle); }
+};
+} // namespace
 
 struct DisplayListRecorder::RecordedPath {
     PathHandle targetHandle;
@@ -17,10 +26,73 @@ void DisplayList::replay(IRenderBackend& renderer) const
 }
 
 DisplayListRecorder::DisplayListRecorder(IRenderBackend& target, DisplayList& output)
+    : DisplayListRecorder(target, output, false)
+{
+}
+
+DisplayListRecorder::DisplayListRecorder(IRenderBackend& target, DisplayList& output,
+                                       bool frameCapture)
     : _target(target)
     , _output(output)
+    , _frameCapture(frameCapture)
 {
     _output.clear();
+}
+
+UIFrameSnapshot UIFrameSnapshot::capture(IRenderBackend& metricsBackend, const Paint& paint)
+{
+    return captureComposite(metricsBackend, paint, {});
+}
+
+UIFrameSnapshot UIFrameSnapshot::captureComposite(IRenderBackend& metricsBackend,
+                                                 const Paint& populate, const Paint& flush)
+{
+    auto commands = std::make_shared<DisplayList>();
+    DisplayListRecorder recorder(metricsBackend, *commands, true);
+    if (populate) populate(recorder);
+    const size_t flushBegin = commands->size();
+    if (flush) flush(recorder);
+    if (recorder._captureFailed) {
+        throw std::logic_error("UI frame capture rejected an unsupported operation");
+    }
+    UIFrameSnapshot result;
+    result._commands = std::move(commands);
+    result._flushBegin = flushBegin;
+    return result;
+}
+
+void UIFrameSnapshot::replay(IRenderBackend& backend) const
+{
+    if (_commands) _commands->replay(backend);
+}
+
+void UIFrameSnapshot::replayPopulate(IRenderBackend& backend) const
+{
+    if (!_commands) return;
+    for (size_t i = 0; i < _flushBegin; ++i) _commands->_commands[i](backend);
+}
+
+void UIFrameSnapshot::replayFlush(IRenderBackend& backend) const
+{
+    if (!_commands) return;
+    for (size_t i = _flushBegin; i < _commands->size(); ++i) _commands->_commands[i](backend);
+}
+
+void DisplayListRecorder::rejectCapture(const char* operation) const
+{
+    _captureFailed = true;
+    throw std::logic_error(std::string("UI frame capture does not support ") + operation);
+}
+
+void DisplayListRecorder::disableCaching()
+{
+    if (_frameCapture) rejectCapture("resource mutation or backend pass control");
+    _cacheable = false;
+}
+
+void DisplayListRecorder::requireOwnedTexture(void* handle)
+{
+    if (_frameCapture && handle != nullptr) rejectCapture("borrowed texture handles");
 }
 
 void DisplayListRecorder::append(DisplayList::Command command)
@@ -37,6 +109,11 @@ DisplayListRecorder::findRecordedPath(PathHandle path) const
 
 void DisplayListRecorder::recordAndForwardNested(DisplayList::Command command)
 {
+    if (_frameCapture) {
+        // Traverse now; never retain a closure that might point at a Widget.
+        command(*this);
+        return;
+    }
     append(command);
     command(_target);
 }
@@ -44,7 +121,7 @@ void DisplayListRecorder::recordAndForwardNested(DisplayList::Command command)
 #define AYUI_RECORD_AND_FORWARD(expression) \
     do {                                      \
         append([=](IRenderBackend& backend) { backend.expression; }); \
-        _target.expression;                   \
+        if (!_frameCapture) _target.expression; \
     } while (false)
 
 #define AYUI_UNCACHEABLE_FORWARD(expression) \
@@ -53,14 +130,35 @@ void DisplayListRecorder::recordAndForwardNested(DisplayList::Command command)
         _target.expression;                    \
     } while (false)
 
-void DisplayListRecorder::beginFrame() { AYUI_UNCACHEABLE_FORWARD(beginFrame()); }
-void DisplayListRecorder::endFrame() { AYUI_UNCACHEABLE_FORWARD(endFrame()); }
+void DisplayListRecorder::beginFrame()
+{
+    if (_frameCapture) { AYUI_RECORD_AND_FORWARD(beginFrame()); }
+    else { AYUI_UNCACHEABLE_FORWARD(beginFrame()); }
+}
+void DisplayListRecorder::endFrame()
+{
+    if (_frameCapture) { AYUI_RECORD_AND_FORWARD(endFrame()); }
+    else { AYUI_UNCACHEABLE_FORWARD(endFrame()); }
+}
+void DisplayListRecorder::setUiScale(float scale)
+{
+    _capturedUiScale = scale > 0.0f ? scale : 1.0f;
+    AYUI_RECORD_AND_FORWARD(setUiScale(scale));
+}
+float DisplayListRecorder::getUiScale() const
+{
+    return _frameCapture ? _capturedUiScale : _target.getUiScale();
+}
 void DisplayListRecorder::beginCanvas(const math::FRectangle& viewport)
 {
-    disableCaching();
-    _target.beginCanvas(viewport);
+    if (_frameCapture) { AYUI_RECORD_AND_FORWARD(beginCanvas(viewport)); }
+    else { AYUI_UNCACHEABLE_FORWARD(beginCanvas(viewport)); }
 }
-void DisplayListRecorder::endCanvas() { AYUI_UNCACHEABLE_FORWARD(endCanvas()); }
+void DisplayListRecorder::endCanvas()
+{
+    if (_frameCapture) { AYUI_RECORD_AND_FORWARD(endCanvas()); }
+    else { AYUI_UNCACHEABLE_FORWARD(endCanvas()); }
+}
 
 void DisplayListRecorder::setBlendMode(BlendMode mode)
 {
@@ -75,7 +173,7 @@ void DisplayListRecorder::pushTransform(const math::Float4x4& transform)
 {
     const math::Float4x4 copy = transform;
     append([copy](IRenderBackend& backend) { backend.pushTransform(copy); });
-    _target.pushTransform(transform);
+    if (!_frameCapture) _target.pushTransform(transform);
 }
 void DisplayListRecorder::popTransform() { AYUI_RECORD_AND_FORWARD(popTransform()); }
 void DisplayListRecorder::pushClip(const math::FRectangle& bounds)
@@ -96,6 +194,7 @@ void DisplayListRecorder::drawRect(const math::FRectangle& bounds,
 void DisplayListRecorder::drawRect(const math::FRectangle& bounds, void* textureHandle,
                                    const math::FRectangle& uv)
 {
+    requireOwnedTexture(textureHandle);
     AYUI_RECORD_AND_FORWARD(drawRect(bounds, textureHandle, uv));
 }
 void DisplayListRecorder::drawText(const math::FRectangle& bounds,
@@ -106,7 +205,7 @@ void DisplayListRecorder::drawText(const math::FRectangle& bounds,
     append([bounds, copy, fontSize, color](IRenderBackend& backend) {
         backend.drawText(bounds, copy, fontSize, color);
     });
-    _target.drawText(bounds, text, fontSize, color);
+    if (!_frameCapture) _target.drawText(bounds, text, fontSize, color);
 }
 void DisplayListRecorder::drawText(const math::FRectangle& bounds,
                                    const std::wstring& text, int fontSize,
@@ -116,13 +215,14 @@ void DisplayListRecorder::drawText(const math::FRectangle& bounds,
     append([bounds, copy, fontSize, style](IRenderBackend& backend) {
         backend.drawText(bounds, copy, fontSize, style);
     });
-    _target.drawText(bounds, text, fontSize, style);
+    if (!_frameCapture) _target.drawText(bounds, text, fontSize, style);
 }
 void DisplayListRecorder::drawNinePatch(const math::FRectangle& bounds,
                                         void* textureHandle,
                                         const math::FRectangle& uvRegion,
                                         const math::FVector4& padding)
 {
+    requireOwnedTexture(textureHandle);
     AYUI_RECORD_AND_FORWARD(drawNinePatch(bounds, textureHandle, uvRegion, padding));
 }
 void DisplayListRecorder::drawGradientRect(const math::FRectangle& bounds,
@@ -184,17 +284,19 @@ void DisplayListRecorder::popMask() { AYUI_RECORD_AND_FORWARD(popMask()); }
 void DisplayListRecorder::drawWithAlpha(const math::FRectangle& bounds,
                                         void* textureHandle, float alpha)
 {
+    requireOwnedTexture(textureHandle);
     AYUI_RECORD_AND_FORWARD(drawWithAlpha(bounds, textureHandle, alpha));
 }
 void DisplayListRecorder::drawSprite(const math::FRectangle& bounds,
                                      void* atlasTexture,
                                      const wchar_t* spriteName)
 {
+    requireOwnedTexture(atlasTexture);
     const std::wstring name = spriteName != nullptr ? spriteName : L"";
     append([bounds, atlasTexture, name](IRenderBackend& backend) {
         backend.drawSprite(bounds, atlasTexture, name.c_str());
     });
-    _target.drawSprite(bounds, atlasTexture, spriteName);
+    if (!_frameCapture) _target.drawSprite(bounds, atlasTexture, spriteName);
 }
 void DisplayListRecorder::drawRectBlur(const math::FRectangle& bounds,
                                        float blurRadius, BlurType type)
@@ -206,7 +308,7 @@ IRenderBackend::PathHandle DisplayListRecorder::createPath()
 {
     const PathHandle local{_nextRecordedPathId++};
     auto record = std::make_shared<RecordedPath>();
-    record->targetHandle = _target.createPath();
+    if (!_frameCapture) record->targetHandle = _target.createPath();
     _recordedPaths.emplace(local.id, std::move(record));
     return local;
 }
@@ -214,7 +316,7 @@ void DisplayListRecorder::releasePath(PathHandle path)
 {
     const auto record = findRecordedPath(path);
     if (record == nullptr) return;
-    _target.releasePath(record->targetHandle);
+    if (!_frameCapture) _target.releasePath(record->targetHandle);
     _recordedPaths.erase(path.id);
 }
 void DisplayListRecorder::addPathRect(PathHandle path,
@@ -226,7 +328,7 @@ void DisplayListRecorder::addPathRect(PathHandle path,
     record->operations.push_back([bounds, winding](IRenderBackend& backend, PathHandle replay) {
         backend.addPathRect(replay, bounds, winding);
     });
-    _target.addPathRect(record->targetHandle, bounds, winding);
+    if (!_frameCapture) _target.addPathRect(record->targetHandle, bounds, winding);
 }
 void DisplayListRecorder::addPathRoundedRect(PathHandle path,
                                              const math::FRectangle& bounds,
@@ -239,7 +341,7 @@ void DisplayListRecorder::addPathRoundedRect(PathHandle path,
         [bounds, cornerRadius, winding](IRenderBackend& backend, PathHandle replay) {
             backend.addPathRoundedRect(replay, bounds, cornerRadius, winding);
         });
-    _target.addPathRoundedRect(record->targetHandle, bounds, cornerRadius, winding);
+    if (!_frameCapture) _target.addPathRoundedRect(record->targetHandle, bounds, cornerRadius, winding);
 }
 void DisplayListRecorder::addPathEllipse(PathHandle path,
                                          const math::FVector2& center,
@@ -252,7 +354,7 @@ void DisplayListRecorder::addPathEllipse(PathHandle path,
         [center, radiusX, radiusY, winding](IRenderBackend& backend, PathHandle replay) {
             backend.addPathEllipse(replay, center, radiusX, radiusY, winding);
         });
-    _target.addPathEllipse(record->targetHandle, center, radiusX, radiusY, winding);
+    if (!_frameCapture) _target.addPathEllipse(record->targetHandle, center, radiusX, radiusY, winding);
 }
 void DisplayListRecorder::addPathLine(PathHandle path,
                                       const math::FVector2& start,
@@ -263,7 +365,7 @@ void DisplayListRecorder::addPathLine(PathHandle path,
     record->operations.push_back([start, end](IRenderBackend& backend, PathHandle replay) {
         backend.addPathLine(replay, start, end);
     });
-    _target.addPathLine(record->targetHandle, start, end);
+    if (!_frameCapture) _target.addPathLine(record->targetHandle, start, end);
 }
 void DisplayListRecorder::addPathBezier(PathHandle path,
                                         const math::FVector2& start,
@@ -277,7 +379,7 @@ void DisplayListRecorder::addPathBezier(PathHandle path,
         [start, control1, control2, end](IRenderBackend& backend, PathHandle replay) {
             backend.addPathBezier(replay, start, control1, control2, end);
         });
-    _target.addPathBezier(record->targetHandle, start, control1, control2, end);
+    if (!_frameCapture) _target.addPathBezier(record->targetHandle, start, control1, control2, end);
 }
 void DisplayListRecorder::addPathArc(PathHandle path,
                                      const math::FVector2& center, float radius,
@@ -291,7 +393,7 @@ void DisplayListRecorder::addPathArc(PathHandle path,
                                                         PathHandle replay) {
             backend.addPathArc(replay, center, radius, startAngle, endAngle, winding);
         });
-    _target.addPathArc(record->targetHandle, center, radius,
+    if (!_frameCapture) _target.addPathArc(record->targetHandle, center, radius,
                        startAngle, endAngle, winding);
 }
 void DisplayListRecorder::addPathPolygon(PathHandle path,
@@ -306,7 +408,7 @@ void DisplayListRecorder::addPathPolygon(PathHandle path,
             backend.addPathPolygon(replay, copy.data(),
                                    static_cast<int>(copy.size()), winding);
         });
-    _target.addPathPolygon(record->targetHandle, points, count, winding);
+    if (!_frameCapture) _target.addPathPolygon(record->targetHandle, points, count, winding);
 }
 void DisplayListRecorder::addPathContour(PathHandle path,
                                          const math::FVector2* points, int count,
@@ -320,7 +422,7 @@ void DisplayListRecorder::addPathContour(PathHandle path,
             backend.addPathContour(replay, copy.data(),
                                    static_cast<int>(copy.size()), closed, winding);
         });
-    _target.addPathContour(record->targetHandle, points, count, closed, winding);
+    if (!_frameCapture) _target.addPathContour(record->targetHandle, points, count, closed, winding);
 }
 void DisplayListRecorder::setPathFillColor(PathHandle path,
                                            const math::FVector4& color)
@@ -330,7 +432,7 @@ void DisplayListRecorder::setPathFillColor(PathHandle path,
     record->operations.push_back([color](IRenderBackend& backend, PathHandle replay) {
         backend.setPathFillColor(replay, color);
     });
-    _target.setPathFillColor(record->targetHandle, color);
+    if (!_frameCapture) _target.setPathFillColor(record->targetHandle, color);
 }
 void DisplayListRecorder::setPathStrokeColor(PathHandle path,
                                              const math::FVector4& color)
@@ -340,7 +442,7 @@ void DisplayListRecorder::setPathStrokeColor(PathHandle path,
     record->operations.push_back([color](IRenderBackend& backend, PathHandle replay) {
         backend.setPathStrokeColor(replay, color);
     });
-    _target.setPathStrokeColor(record->targetHandle, color);
+    if (!_frameCapture) _target.setPathStrokeColor(record->targetHandle, color);
 }
 void DisplayListRecorder::setPathStrokeWidth(PathHandle path, float width)
 {
@@ -349,7 +451,7 @@ void DisplayListRecorder::setPathStrokeWidth(PathHandle path, float width)
     record->operations.push_back([width](IRenderBackend& backend, PathHandle replay) {
         backend.setPathStrokeWidth(replay, width);
     });
-    _target.setPathStrokeWidth(record->targetHandle, width);
+    if (!_frameCapture) _target.setPathStrokeWidth(record->targetHandle, width);
 }
 void DisplayListRecorder::setPathStrokeStyle(PathHandle path, PathStrokeCap cap,
                                              PathStrokeJoin join,
@@ -361,7 +463,7 @@ void DisplayListRecorder::setPathStrokeStyle(PathHandle path, PathStrokeCap cap,
         [cap, join, miterLimit](IRenderBackend& backend, PathHandle replay) {
             backend.setPathStrokeStyle(replay, cap, join, miterLimit);
         });
-    _target.setPathStrokeStyle(record->targetHandle, cap, join, miterLimit);
+    if (!_frameCapture) _target.setPathStrokeStyle(record->targetHandle, cap, join, miterLimit);
 }
 void DisplayListRecorder::drawPath(PathHandle path, PathFillMode mode)
 {
@@ -370,11 +472,11 @@ void DisplayListRecorder::drawPath(PathHandle path, PathFillMode mode)
     const auto recipe = record->operations;
     append([recipe, mode](IRenderBackend& backend) {
         const PathHandle replay = backend.createPath();
+        const ReplayPathScope scope{backend, replay};
         for (const auto& operation : recipe) operation(backend, replay);
         backend.drawPath(replay, mode);
-        backend.releasePath(replay);
     });
-    _target.drawPath(record->targetHandle, mode);
+    if (!_frameCapture) _target.drawPath(record->targetHandle, mode);
 }
 void DisplayListRecorder::pushPathClip(PathHandle path)
 {
@@ -383,11 +485,11 @@ void DisplayListRecorder::pushPathClip(PathHandle path)
     const auto recipe = record->operations;
     append([recipe](IRenderBackend& backend) {
         const PathHandle replay = backend.createPath();
+        const ReplayPathScope scope{backend, replay};
         for (const auto& operation : recipe) operation(backend, replay);
         backend.pushPathClip(replay);
-        backend.releasePath(replay);
     });
-    _target.pushPathClip(record->targetHandle);
+    if (!_frameCapture) _target.pushPathClip(record->targetHandle);
 }
 void DisplayListRecorder::drawRectBlurWithMask(const math::FRectangle& bounds,
                                                PathHandle maskPath,
@@ -398,11 +500,11 @@ void DisplayListRecorder::drawRectBlurWithMask(const math::FRectangle& bounds,
     const auto recipe = record->operations;
     append([recipe, bounds, blurRadius, type](IRenderBackend& backend) {
         const PathHandle replay = backend.createPath();
+        const ReplayPathScope scope{backend, replay};
         for (const auto& operation : recipe) operation(backend, replay);
         backend.drawRectBlurWithMask(bounds, replay, blurRadius, type);
-        backend.releasePath(replay);
     });
-    _target.drawRectBlurWithMask(bounds, record->targetHandle, blurRadius, type);
+    if (!_frameCapture) _target.drawRectBlurWithMask(bounds, record->targetHandle, blurRadius, type);
 }
 
 IRenderBackend::ParticleHandle DisplayListRecorder::createParticleSystem(int maxParticles)
@@ -441,7 +543,7 @@ void DisplayListRecorder::drawParticleSystem(ParticleHandle system)
 
 bool DisplayListRecorder::supportsRenderTargets() const
 {
-    return _target.supportsRenderTargets();
+    return !_frameCapture && _target.supportsRenderTargets();
 }
 IRenderBackend::RenderTargetHandle DisplayListRecorder::createRenderTarget(
     int width, int height, bool hasAlpha)
@@ -520,7 +622,17 @@ void DisplayListRecorder::invalidateLayer(LayerHandle layer,
 
 bool DisplayListRecorder::isLayerDirty(LayerHandle layer) const
 {
+    if (_frameCapture) rejectCapture("layer state queries");
     return _target.isLayerDirty(layer);
+}
+
+void DisplayListRecorder::setLayerCacheBudgetBytes(size_t bytes)
+{
+    AYUI_UNCACHEABLE_FORWARD(setLayerCacheBudgetBytes(bytes));
+}
+void DisplayListRecorder::resetLayerCacheStats()
+{
+    AYUI_UNCACHEABLE_FORWARD(resetLayerCacheStats());
 }
 
 IRenderBackend::AnimationHandle DisplayListRecorder::createAnimation(
@@ -560,20 +672,28 @@ bool DisplayListRecorder::updateAnimation(AnimationHandle anim, float deltaTime)
 }
 float DisplayListRecorder::getAnimationValue(AnimationHandle anim) const
 {
+    if (_frameCapture) rejectCapture("backend animation queries");
     return _target.getAnimationValue(anim);
 }
 math::FVector2 DisplayListRecorder::getAnimationValueVec2(AnimationHandle anim) const
 {
+    if (_frameCapture) rejectCapture("backend animation queries");
     return _target.getAnimationValueVec2(anim);
 }
 math::FVector4 DisplayListRecorder::getAnimationValueVec4(AnimationHandle anim) const
 {
+    if (_frameCapture) rejectCapture("backend animation queries");
     return _target.getAnimationValueVec4(anim);
 }
 
 bool DisplayListRecorder::addColoredQuad(const math::FRectangle& bounds,
                                          const math::FVector4& color)
 {
+    if (_frameCapture) {
+        // Do not depend on the consumer's optional batching capability.
+        drawRect(bounds, color);
+        return true;
+    }
     append([bounds, color](IRenderBackend& backend) {
         (void)backend.addColoredQuad(bounds, color);
     });
@@ -584,6 +704,12 @@ bool DisplayListRecorder::addTexturedQuad(const math::FRectangle& bounds,
                                           const math::FRectangle& uv,
                                           const math::FVector4& tint)
 {
+    requireOwnedTexture(textureHandle);
+    if (_frameCapture) {
+        // Match the interface's non-batching fallback (null texture only).
+        drawRect(bounds, textureHandle, uv);
+        return false;
+    }
     append([bounds, textureHandle, uv, tint](IRenderBackend& backend) {
         (void)backend.addTexturedQuad(bounds, textureHandle, uv, tint);
     });
@@ -591,14 +717,14 @@ bool DisplayListRecorder::addTexturedQuad(const math::FRectangle& bounds,
 }
 void DisplayListRecorder::flushBatches() { AYUI_RECORD_AND_FORWARD(flushBatches()); }
 void DisplayListRecorder::flush() { AYUI_RECORD_AND_FORWARD(flush()); }
-int DisplayListRecorder::getDrawCallCount() const { return _target.getDrawCallCount(); }
-int DisplayListRecorder::getTriangleCount() const { return _target.getTriangleCount(); }
-int DisplayListRecorder::getVertexCount() const { return _target.getVertexCount(); }
+int DisplayListRecorder::getDrawCallCount() const { return _frameCapture ? 0 : _target.getDrawCallCount(); }
+int DisplayListRecorder::getTriangleCount() const { return _frameCapture ? 0 : _target.getTriangleCount(); }
+int DisplayListRecorder::getVertexCount() const { return _frameCapture ? 0 : _target.getVertexCount(); }
 void DisplayListRecorder::pushPerformanceMarker(const char* name)
 {
     const std::string copy = name != nullptr ? name : "";
     append([copy](IRenderBackend& backend) { backend.pushPerformanceMarker(copy.c_str()); });
-    _target.pushPerformanceMarker(name);
+    if (!_frameCapture) _target.pushPerformanceMarker(name);
 }
 void DisplayListRecorder::popPerformanceMarker()
 {
@@ -617,6 +743,7 @@ void DisplayListRecorder::releaseFont(FontHandle font)
 ayt::font::FontHandle DisplayListRecorder::getFontHandle(const wchar_t* familyName,
                                                          int baseSize)
 {
+    if (_frameCapture) rejectCapture("font handle acquisition");
     return _target.getFontHandle(familyName, baseSize);
 }
 ayt::font::FontHandle DisplayListRecorder::registerFontFromMemory(
@@ -649,15 +776,15 @@ ayt::font::FontMetrics DisplayListRecorder::getFontMetrics(FontHandle font) cons
 }
 size_t DisplayListRecorder::getAvailableVideoMemory() const
 {
-    return _target.getAvailableVideoMemory();
+    return _frameCapture ? 0 : _target.getAvailableVideoMemory();
 }
 std::string DisplayListRecorder::getDriverVersion() const
 {
-    return _target.getDriverVersion();
+    return _frameCapture ? "Unknown" : _target.getDriverVersion();
 }
 std::string DisplayListRecorder::getBackendName() const
 {
-    return _target.getBackendName();
+    return _frameCapture ? "UIFrameCapture" : _target.getBackendName();
 }
 
 #undef AYUI_UNCACHEABLE_FORWARD

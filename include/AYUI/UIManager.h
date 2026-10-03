@@ -5,6 +5,7 @@
 #include "AYUI/UIKeyCode.h"
 #include "AYUI/DragDrop.h"
 #include "AYUI/Accessibility.h"
+#include "AYUI/DisplayList.h"
 
 #include <functional>
 #include <memory>
@@ -159,6 +160,15 @@ public:
     void render();
     void populateFrame();
     void flushFrame();
+
+    /** Capture lifecycle, scale, main tree, overlays and ghost on the UI owner,
+     * without GPU submission or retaining live Widgets. metricsBackend supplies
+     * CPU queries; callers must synchronize it and use the same font setup on
+     * replay. Caches are bypassed without consuming their invalidations.
+     * Borrowed resources/passes throw std::logic_error; no partial snapshot is
+     * returned. Replay on the backend owner, never by moving UIManager there.
+     */
+    UIFrameSnapshot captureFrame(IRenderBackend& metricsBackend);
 
     // Opt-in pixel-retained root presentation. Static main-tree frames are
     // composited from one retained layer; overlays and drag visuals stay on

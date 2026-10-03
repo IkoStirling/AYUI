@@ -7,6 +7,10 @@
 
 ### Changed
 
+- 新增高级宿主 `UIFrameSnapshot` / `UIManager::captureFrame`：独立值命令、嵌套绘制展开、
+  prepare/flush 分段与销毁后回放；缓存 invalidation 保留，借用资源/离屏 pass 在提交前拒绝。
+  原 retained/default editor 路线不变，源码 ABI 由 130 更新为 131；独立 GPU owner 尚未启用。
+
 - RichText 第二阶段加入跨字体 grapheme fallback、inline image/widget、selection、剪贴板编辑、IME、
   undo/redo；AYFont 加入三平台系统字体发现、OpenType variation axis 和 BGRA 彩色 glyph atlas。
   RichText 公共类型与虚函数扩展后源码 ABI 更新为 122。

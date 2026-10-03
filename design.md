@@ -15,6 +15,49 @@ Layout Editor（schema Inspector、typed undo、宿主交互契约/触发图、�
 
 ## 1. 范围与目标
 
+### UI 帧快照与线程边界（2026-10-03）
+
+`UIFrameSnapshot` 与 Widget-local `DisplayList` 不同：后者允许动态子控件回调，不能用于
+线程交接。快照在 UI owner 上展开全部嵌套绘制，跳过 Widget-local display cache 和 root/subtree
+pixel Layer，不保留 Widget、UIManager、源回调、backend path 或瞬态 GPU buffer。
+普通几何、clip/opacity/transform、文本和样式（含字体族/语言字符串）、性能 marker、SVG/path
+recipe 按值保存。路径在消费端短生命周期创建/释放，绘制异常也会释放临时路径。
+快照用 `shared_ptr<const DisplayList>` 发布，可廉价复制；不可变性不等于消费后端线程安全。
+
+```cpp
+// UI/main owner: process input, update and layout first.
+auto frame = ui.captureFrame(cpuMetricsBackend);
+// Publish by value using the host's synchronized queue. No Widget enters it.
+// Backend owner (currently may still be main):
+frame.replayPopulate(uiBackend);
+// Dispatch scene / UIPass here, with the original composite ordering.
+frame.replayFlush(uiBackend);
+// Standalone UI instead uses frame.replay(uiBackend).
+```
+
+`UIFrameSnapshot::capture()` 可捕获独立绘制；`captureComposite()` 原子捕获 prepare/finish 两段。
+生产回调只在捕获时执行，不进入队列。`UIManager::captureFrame()` 包含 frame/canvas 生命周期、
+当前物理 viewport、有效 DPI/UI scale、主树、overlay 和 drag ghost，并在捕获时临时将
+`UIManager::backend()` 路由到 recorder，使 RichText/TextMeasure 等隐式查询也走同一边界；
+即使控件抛异常也恢复原后端和 active manager。捕获不消费 dirty/display/pixel invalidation，
+后续同步帧仍能正确更新旧缓存。现有 retained cache 路线及默认宿主调用方式不变。
+
+当前限制（不可隐式回落到 GPU 即时调用）：
+
+- 非空借用纹理的五种绘制入口都拒绝；必须先建立 texture/atlas 资源 lease 和 owner 释放协议。
+- 粒子、RenderTarget、Layer paint/composite/资源修改、后端动画及字体资源获取/注册/释放拒绝。
+  普通 Widget 的 pixel cache 自动绕开；自定义 pass 不能只捕获一半。
+- 不支持操作抛 `std::logic_error` 并锁存失败；即使生产回调吞掉异常，也不能发布残缺快照。
+- CPU measure/shape/font metrics 查询允许在捕获时访问显式 provider；provider 不得与 replay
+  并发访问，字体配置必须一致。尚未实现独立线程安全的字体测量服务，不能把真实 UI backend
+  直接同时交给主线程和 worker。统计查询返回 recorder 默认值，不查询 GPU。
+- Widget 自定义 `onRender` 仍受宿主契约约束，不得绕开 `IRenderBackend` 私自提交 GPU 命令。
+  编辑器隔离 preview 与独立窗口尚未迁移，本接口没有启用编辑器 render worker。
+
+源码 ABI 更新为 131；AYUI、AYRenderer、AYEditor 及其他消费者必须一起重编，不能仅替换 lib。
+验证由 `unittest/Test_UIFrameSnapshot.cpp` 的 Rendering 域覆盖，真实 GPU/owner 生命周期与
+默认并行性能验收仍属于后续阶段，不用 MockRenderer worker 测试代替。
+
 ### 共享时间轴与曲线作者层（2026-09-28）
 
 `AYUITimelineCore` 为 UI-free header-only 数据/owner 契约和 `TimeViewport`；
