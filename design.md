@@ -1184,3 +1184,14 @@ UnicodeText.encodeUtf8Text，领域 schema、历史、任务执行及资源写�
 - [UI Flow contract](docs/UIFlow.md)
 - [AYRenderer README](../AYRenderer/README.md)
 - [AYEntity design](../AYEntity/design.md)
+
+
+## 2026-10-04 Optional flat TabStrip paint
+
+TabStrip::setFlatHeader changes paint only. The full strip paints a shared theme
+surface/baseline; selected and hovered tabs use elevated backgrounds, centered
+labels and an accent underline. Button children remain for hit testing, focus,
+click and accessibility but do not draw their rounded button faces in flat mode.
+The existing scroll/compress/clip geometry and selection model are retained.
+`flat_header_keeps_navigation_and_draws_continuous_strip` verifies full-strip
+paint, label count, active underline, absence of button cards and arrow selection.

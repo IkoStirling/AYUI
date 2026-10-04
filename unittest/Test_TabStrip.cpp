@@ -275,4 +275,21 @@ TEST_CASE(tabstrip_tick_chains_base_opacity) {
     CHECK_FLOAT_EQ(strip.getOpacity(), 0.0f, 1e-4f);
 }
 
+TEST_CASE(flat_header_keeps_navigation_and_draws_continuous_strip) {
+    TabStrip strip;strip.setFlatHeader(true);strip.setIndicatorTweenMs(0);
+    strip.setSize({500,38});strip.addTab(L"Performance");strip.addTab(L"Recording");strip.performLayout();
+    CHECK(strip.isFlatHeader());CHECK(strip.getSelectedIndex()==0);
+    CHECK(strip.onKeyDown(UIKey_Right));CHECK(strip.getSelectedIndex()==1);
+    MockRenderer renderer;strip.render(renderer);
+    int labels=0;bool fullBackground=false,underline=false;
+    const auto selected=strip.getChildren()[1]->getWorldBounds();
+    for(const auto& call:renderer.getDrawCalls()) {
+        if(call.type==MockRenderer::DrawCall::Text && (call.text==L"Performance" || call.text==L"Recording")) ++labels;
+        if(call.type==MockRenderer::DrawCall::Rect && call.bounds.maxX-call.bounds.minX==500 && call.bounds.maxY-call.bounds.minY==38) fullBackground=true;
+        if(call.type==MockRenderer::DrawCall::Rect && call.bounds.maxY-call.bounds.minY==2 && call.bounds.minX>=selected.minX && call.bounds.maxX<=selected.maxX) underline=true;
+        CHECK(call.type!=MockRenderer::DrawCall::Card); // no rounded per-tab button faces
+    }
+    CHECK(labels==2);CHECK(fullBackground);CHECK(underline);
+    strip.setFlatHeader(false);CHECK_FALSE(strip.isFlatHeader());
+}
 TEST_SUITE_END

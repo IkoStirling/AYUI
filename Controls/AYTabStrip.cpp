@@ -1,6 +1,7 @@
 #include "AYUI/TabStrip.h"
 #include "AYUI/IRenderBackend.h"
 #include "AYUI/Style.h"
+#include "AYUI/Theme.h"
 #include "AYUI/UIKeyCode.h"
 #include <algorithm>
 
@@ -254,6 +255,12 @@ void TabStrip::onRender(IRenderBackend& renderer) {
     // themselves; we lay a thin (2px) sky-blue strip across the bottom
     // edge of the active button.
     CompoundFocusableWidget::onRender(renderer);
+    if (_flatHeader) {
+        const auto bounds=getWorldBounds();
+        renderer.drawRect(bounds, expandColorToken("$color.bg.surface"));
+        renderer.drawRect({bounds.minX,bounds.maxY-1,bounds.maxX,bounds.maxY},
+                          expandColorToken("$color.border"));
+    }
     if (_selectedIndex < 0) return;
     if (_selectedIndex >= static_cast<int>(_tabButtons.size())) return;
     Button* active = _tabButtons[_selectedIndex];
@@ -299,8 +306,25 @@ bool TabStrip::onMouseWheel(const UIMouseWheelEvent& e) {
 
 void TabStrip::renderChildren(IRenderBackend& renderer) {
     renderer.pushClip(getWorldBounds());
-    for (Widget* child : getChildren()) {
-        if (child != nullptr && child->isVisible()) child->render(renderer);
+    if (_flatHeader) {
+        for (size_t i=0;i<_tabButtons.size();++i) {
+            Button* tab=_tabButtons[i];
+            if (!tab || !tab->isVisible()) continue;
+            auto bounds=tab->getWorldBounds();
+            bounds.maxY-=3;
+            if (static_cast<int>(i)==_selectedIndex || tab->isMouseOver())
+                renderer.drawRect(bounds, expandColorToken("$color.bg.elevated"));
+            IRenderBackend::TextStyle style;
+            style.color=expandColorToken(static_cast<int>(i)==_selectedIndex
+                ? "$color.text.primary" : "$color.text.muted");
+            style.align=IRenderBackend::TextStyle::Align::Center;
+            style.valign=IRenderBackend::TextStyle::VAlign::Middle;
+            renderer.drawText(bounds,_labels[i],13,style);
+        }
+    } else {
+        for (Widget* child : getChildren()) {
+            if (child != nullptr && child->isVisible()) child->render(renderer);
+        }
     }
     renderer.popClip();
 }

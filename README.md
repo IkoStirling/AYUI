@@ -628,3 +628,9 @@ Designer 的 Document Outline 支持按 Widget ID、类型和显示名即时搜�
 
 - [AYRenderer](../AYRenderer/README.md)：`UIRenderBackend` 与 UI pass
 - [AYEntity](../AYEntity/design.md)：引擎子系统和启动流程
+
+
+`TabStrip::setFlatHeader(true)` opts into a continuous flat tab bar with a selected
+underline, instead of individual button faces. It retains the existing owned
+button input/accessibility, keyboard selection and overflow behavior. Default
+headers are unchanged. The audio workbench uses this option for its four pages.

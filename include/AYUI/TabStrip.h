@@ -52,6 +52,11 @@ public:
         _onSelectionChanged = std::move(cb);
     }
 
+    // A continuous, flat header with selected underline; retains button input,
+    // focus and accessibility semantics while replacing button-shaped paint.
+    void setFlatHeader(bool flat) { _flatHeader = flat; markDirty(); }
+    bool isFlatHeader() const { return _flatHeader; }
+
     // Tab strip styling.
     void setTabHeight(float h) {
         if (_tabHeight == h) return;
@@ -136,6 +141,7 @@ private:
 
     int    _selectedIndex = -1;
     float  _tabHeight = kDefaultTabHeight;
+    bool _flatHeader = false;
     float  _spacing = 0.0f;   // default 0 → tabs touch for the
                               //            "tabs-with-underline" look
     OverflowMode _overflowMode = OverflowMode::Scroll;
