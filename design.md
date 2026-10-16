@@ -1195,3 +1195,9 @@ click and accessibility but do not draw their rounded button faces in flat mode.
 The existing scroll/compress/clip geometry and selection model are retained.
 `flat_header_keeps_navigation_and_draws_continuous_strip` verifies full-strip
 paint, label count, active underline, absence of button cards and arrow selection.
+
+## Extended diagnostic observations (2026-10-15)
+
+UIManager::debugSnapshot copies up to256 visible widget bounds/client guides and focus/hover/capture on the UI owner thread; diagnostic debug_ subtrees are excluded. Optional paint capture defaults off. IRenderBackend::debugClip defaults invalid and implemented backends return the effective logical rectangular clip plus path depth. Widget records its last actual paint observation; frame recording does not fabricate a paint, and retained-cache descendants may retain older observations. Path geometry is not inferred from its rectangular envelope. Debug overlay rendering does not intercept hit testing.
+
+Regression sources are included. Runtime tests and interactive editor acceptance are deferred for this content task; untested changes remain uncommitted.

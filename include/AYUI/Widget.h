@@ -690,7 +690,12 @@ public:
     // Rendering - Widget calls IRenderBackend
     void setRenderBackend(IRenderBackend* backend) { _renderBackend = backend; }
     IRenderBackend* getRenderBackend() const { return _renderBackend; }
+private:
+    IRenderBackend::DebugClip _debugPaintClip;
+public:
 
+    /// Last real paint observation; invalid before capture or on unsupported backends.
+    const IRenderBackend::DebugClip& debugPaintClip() const { return _debugPaintClip; }
     virtual void render(IRenderBackend& renderer);
     virtual void renderChildren(IRenderBackend& renderer);
 

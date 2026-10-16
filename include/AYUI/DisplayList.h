@@ -94,6 +94,7 @@ public:
     void pushTransform(const math::Float4x4& transform) override;
     void popTransform() override;
     void pushClip(const math::FRectangle& bounds) override;
+    DebugClip debugClip() const override { return _target.debugClip(); }
     void popClip() override;
     void setScissor(const math::FRectangle& bounds) override;
 

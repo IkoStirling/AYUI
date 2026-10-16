@@ -2,6 +2,7 @@
 
 #include "AYUI/IRenderBackend.h"
 #include <vector>
+#include <algorithm>
 #include <unordered_map>
 
 namespace ayt::ui {
@@ -224,6 +225,10 @@ public:
     // nothing could detect a forgotten popClip until the next push
     // silently overwrote the prior stack frame.
     void pushClip(const math::FRectangle& bounds) override;
+    DebugClip debugClip() const override {
+        DebugClip result;if(_clipStack.empty())return result;result.valid=true;result.rectangle=_clipStack.front().bounds;
+        for(const auto& clip:_clipStack){result.rectangle.minX=std::max(result.rectangle.minX,clip.bounds.minX);result.rectangle.minY=std::max(result.rectangle.minY,clip.bounds.minY);result.rectangle.maxX=std::min(result.rectangle.maxX,clip.bounds.maxX);result.rectangle.maxY=std::min(result.rectangle.maxY,clip.bounds.maxY);}return result;
+    }
     void popClip() override;
 
     // Clip stack introspection (for tests).

@@ -50,6 +50,26 @@
 #include <vector>
 
 namespace ayt::ui {
+UIManager::DebugSnapshot UIManager::debugSnapshot() const {
+    DebugSnapshot result;result.pointer=getMousePos();result.pointerKnown=hasMousePos();
+    std::vector<const Widget*> seen;
+    auto append=[&](const Widget* w,const std::string& key,const std::string& parent){
+        if(!w || !w->isVisible() || w->getId().starts_with("debug_"))return;
+        if(std::find(seen.begin(),seen.end(),w)!=seen.end())return;
+        seen.push_back(w);if(result.widgets.size()>=256){++result.dropped;return;}
+        result.widgets.push_back({w->getId().empty()?key:w->getId(),parent,w->getWorldBounds(),w->getClientRect(),w==_focusedWidget,w==_hoverWidget,w==_capturedWidget,w->debugPaintClip()});
+    };
+    auto excluded=[](const Widget* w){for(;w;w=w->getParent())if(w->getId().starts_with("debug_"))return true;return false;};
+    for(auto* w:{_focusedWidget,_hoverWidget,_capturedWidget})if(w && !excluded(w))append(w,"routing subject",w->getParent()?w->getParent()->getId():"");
+    struct Pending{const Widget* widget;std::string path,parent;};std::vector<Pending> pending;
+    if(_root)pending.push_back({_root,"root",""});if(_overlayRoot)pending.push_back({_overlayRoot,"overlay",""});
+    for(size_t i=0;i<pending.size();++i){const auto current=pending[i];const auto* w=current.widget;
+        if(!w || !w->isVisible() || w->getId().starts_with("debug_"))continue;
+        append(w,current.path,current.parent);
+        for(size_t child=0;child<w->getChildren().size();++child)pending.push_back({w->getChildren()[child],current.path+"/"+std::to_string(child),w->getId().empty()?current.path:w->getId()});
+    }return result;
+}
+
 
 namespace {
 

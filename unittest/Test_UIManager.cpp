@@ -1481,4 +1481,13 @@ TEST_CASE(uimanager_teardown_overlay_clears_active_modal) {
     // Modal subtree during shutdown. Don't double-delete.
 }
 
+TEST_CASE(debug_snapshot_keeps_routing_and_excludes_its_own_overlay) {
+    MockRenderer backend;UIManager ui;ui.initialize(&backend);ui.setClientSize(320,240);
+    auto* button=new Button();button->setId("subject");button->setSize({80,32});ui.root()->addChild(button);ui.setFocus(button);
+    auto* diagnostic=new Button();diagnostic->setId("debug_internal");ui.root()->addChild(diagnostic);
+    ui.setDebugCaptureEnabled(true);ui.layout();ui.render();auto snapshot=ui.debugSnapshot();bool focused=false,excluded=true;
+    for(const auto& row:snapshot.widgets){if(row.id=="subject")focused=row.focused;if(row.id=="debug_internal")excluded=false;}
+    CHECK(focused);CHECK(excluded);(void)ui.debugSnapshot();CHECK(ui.getFocusedWidget()==button);
+    ui.shutdown();bool owned=false;for(const auto& row:snapshot.widgets)if(row.id=="subject")owned=true;CHECK(owned);
+}
 TEST_SUITE_END

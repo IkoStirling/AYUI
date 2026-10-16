@@ -186,6 +186,9 @@ public:
        @note: 裁剪区域外的渲染内容将被丢弃
        @note: 支持裁剪区域嵌套（clip inside clip）
     */
+    struct DebugClip {math::FRectangle rectangle;uint32_t pathDepth=0;bool valid=false;};
+    /// Current effective logical rectangle and path-clip depth; no state change. Unsupported backends return invalid.
+    virtual DebugClip debugClip() const { return {}; }
     virtual void pushClip(const math::FRectangle& bounds) {}
 
     /*

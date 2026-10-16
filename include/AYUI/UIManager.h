@@ -179,6 +179,13 @@ public:
     void setLayerCacheBudgetBytes(size_t bytes);
     void resetLayerCacheStats();
 
+    struct DebugWidget {std::string id,parent;math::FRectangle bounds,client;bool focused=false,hovered=false,captured=false;IRenderBackend::DebugClip paintClip;};
+    struct DebugSnapshot {std::vector<DebugWidget> widgets;math::FVector2 pointer{};bool pointerKnown=false;size_t dropped=0;};
+    /// Owned logical-pixel bounds and current routing aliases. Never hit-tests or changes focus/capture.
+    /// Excludes debug_ subtrees; up to256 visible widgets with current routing subjects first.
+    DebugSnapshot debugSnapshot() const;
+    void setDebugCaptureEnabled(bool enabled) noexcept { _debugCapture=enabled; }
+    bool debugCaptureEnabled() const noexcept { return _debugCapture; }
     Widget* root() const { return _root; }
     Widget* findById(const std::string& id) const;
 
@@ -517,6 +524,7 @@ private:
     std::vector<MenuBar*> _menuBars;
 
     IRenderBackend* _backend = nullptr;
+    bool _debugCapture=false;
     Widget* _root = nullptr;
     // H-2: memberised cross-window-safe drag-end sentinel (was a
     // process-global `g_lastDragHadDropTarget`). Reset on drag start,

@@ -1,4 +1,5 @@
 #include "AYUI/Widget.h"
+#include <AYUI/UIManager.h>
 #include "AYUI/CompoundFocusableWidget.h"
 #include "AYUI/Style.h"
 #include "AYMath/MathUtils.h"
@@ -1150,6 +1151,7 @@ void Widget::render(IRenderBackend& renderer) {
     if (!isVisible()) return;
     const auto* recorder = dynamic_cast<DisplayListRecorder*>(&renderer);
     const bool capture = recorder != nullptr && recorder->isFrameCapture();
+    if(!capture)if(auto* manager=UIManager::tryGet();manager && manager->debugCaptureEnabled())_debugPaintClip=renderer.debugClip();
     if (!capture && tryRenderLayerCache(renderer)) return;
     renderSubtreeContent(renderer);
 }
