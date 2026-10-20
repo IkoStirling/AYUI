@@ -9,6 +9,49 @@ using namespace ayt::math;
 
 TEST_SUITE(AYUI_ModalDialog)
 
+TEST_CASE(modaldialog_accept_validation_keeps_invalid_form_open_without_callbacks) {
+    UIManager manager;
+    manager.initialize(nullptr);
+    ModalDialog dialog;
+    manager.root()->addChildExternal(&dialog);
+    bool valid = false;
+    int validations = 0, results = 0, closes = 0;
+    dialog.setAcceptValidator([&] { ++validations; return valid; });
+    dialog.setOnResult([&](int) { ++results; });
+    dialog.setOnClose([&] { ++closes; });
+    dialog.openModal();
+    dialog.acceptDialog();
+    CHECK(dialog.isOpen());
+    CHECK(dialog.getResult() == ModalDialog::Cancel);
+    CHECK(validations == 1);
+    CHECK(results == 0);
+    CHECK(closes == 0);
+    valid = true;
+    dialog.onAcceptClicked();
+    CHECK_FALSE(dialog.isOpen());
+    CHECK(dialog.getResult() == ModalDialog::Ok);
+    CHECK(validations == 2);
+    CHECK(results == 1);
+    CHECK(closes == 1);
+    manager.root()->removeChild(&dialog);
+    manager.shutdown();
+}
+
+TEST_CASE(modaldialog_cancel_does_not_invoke_accept_validation) {
+    UIManager manager;
+    manager.initialize(nullptr);
+    ModalDialog dialog;
+    manager.root()->addChildExternal(&dialog);
+    int validations = 0;
+    dialog.setAcceptValidator([&] { ++validations; return false; });
+    dialog.openModal();
+    dialog.rejectDialog();
+    CHECK_FALSE(dialog.isOpen());
+    CHECK(validations == 0);
+    manager.root()->removeChild(&dialog);
+    manager.shutdown();
+}
+
 // =============================================================================
 // Phase D §5.3 — ModalDialog tests (PR-§5.3)
 // =============================================================================

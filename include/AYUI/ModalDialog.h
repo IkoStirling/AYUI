@@ -103,6 +103,14 @@ public:
     // `_onResult`. NOT changed by close-via-dim-click or Esc.
     int getResult() const { return _result; }
 
+    /// Owner validation before either button or programmatic acceptance.
+    /// Returning false keeps the dialog/focus and result unchanged, without
+    /// result/close callbacks. The owner may display a validation error.
+    /// Reject/Esc remain available and do not invoke this validator.
+    void setAcceptValidator(std::function<bool()> validator) {
+        _acceptValidator = std::move(validator);
+    }
+
     // Programmatic close — fires _onResult, then closeModal. Use these when
     // the dialog needs to be closed from outside the OK/Cancel callback paths
     // (e.g. async validation, network response).
@@ -137,6 +145,7 @@ private:
     std::wstring _rejectText   = L"Cancel";
     int          _result       = Cancel;
     std::function<void(int)> _onResult;
+    std::function<bool()> _acceptValidator;
 };
 
 Widget* createModalDialogWidget();

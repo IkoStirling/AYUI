@@ -117,6 +117,7 @@ void ModalDialog::setBodyContentImpl(Widget* content, bool owned) {
 // ----------------------------------------------------------------------------
 
 void ModalDialog::onAcceptClicked() {
+    if (_acceptValidator && !_acceptValidator()) return;
     // The user pressed OK. Set _result, fire _onResult, then close.
     // closeModal fires _onClose (inherited). We do NOT order matters
     // because Result → _onResult → Modal::closeModal → _onClose is

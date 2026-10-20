@@ -15,6 +15,15 @@ Layout Editor（schema Inspector、typed undo、宿主交互契约/触发图、�
 
 ## 1. 范围与目标
 
+### 模态表单接受前校验（2026-10-21）
+
+`ModalDialog::setAcceptValidator(std::function<bool()>)` 是 owner-neutral 的同步接受门禁。
+按钮接受和 `acceptDialog()` 都先调用 validator，再进入既有 result → callback → close 路径。
+拒绝接受时不改变 result、活动模态框或焦点，不发结果/关闭通知；owner 可更新自己的错误文本。
+取消、Esc 与强制关闭不运行接受校验。未设置 validator 的旧行为保持。
+该层不保存业务数据、执行导入或控制历史；这些副作用由接受校验成功后的 owner 决定。
+回调遵循既有 UI 线程和 widget owner 生命周期。新增成员由 Source ABI132 约束消费方重编。
+
 ### UI 帧快照与线程边界（2026-10-03）
 
 `UIFrameSnapshot` 与 Widget-local `DisplayList` 不同：后者允许动态子控件回调，不能用于

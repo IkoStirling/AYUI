@@ -12,6 +12,11 @@ AYUI 是 AliyatEngine 的保留模式（retained-mode）2D UI 模块，覆盖控
 
 ## 当前状态
 
+2026-10-21：`ModalDialog::setAcceptValidator` 允许宿主在接受前校验表单。
+返回 false 时保留窗口、焦点与结果，不调用结果/关闭回调；取消与 Esc 继续可用。
+默认未设置 validator 的行为不变。`AYUI_ModalDialog` 定向10例/48断言通过。
+ModalDialog 布局增加回调字段，Source ABI132，消费方需完整重编。
+
 AYUI 已接入根工程，`CMakeLists.txt` 会加入 `AYRuntime/AYUI`。AYRenderer 提供 `UIRenderBackend` 实现，AYUI 本身只依赖 `IRenderBackend`。
 
 2026-10-03 新增高级宿主迁移接口 `UIManager::captureFrame(metricsBackend)` / `UIFrameSnapshot`：
