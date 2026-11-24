@@ -314,8 +314,10 @@ if(MSVC)
         NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
-enable_testing()
-add_subdirectory(unittest)
+if(NOT DEFINED BUILD_TESTING OR BUILD_TESTING)
+    enable_testing()
+    add_subdirectory(unittest)
+endif()
 add_subdirectory(demo)
 
 message(STATUS "AYUI v${PROJECT_VERSION} — see ${CMAKE_CURRENT_SOURCE_DIR}/design.md")
