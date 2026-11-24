@@ -193,7 +193,7 @@ protected:
 
     // Internal: replaces [a, b) in _text with `replacement`. Updates
     // caret / selection / fires _onTextChanged.
-    void replaceRange(size_t a, size_t b, const std::wstring& replacement);
+    bool replaceRange(size_t a, size_t b, const std::wstring& replacement);
     void clampCaret();
     void resetSelectionToCaret();
 

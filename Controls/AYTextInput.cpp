@@ -130,8 +130,7 @@ bool TextInput::insertChar(wchar_t ch) {
         // Single-line input rejects newlines.
         return false;
     }
-    replaceRange(_selStart, _selEnd, std::wstring(1, ch));
-    return true;
+    return replaceRange(_selStart, _selEnd, std::wstring(1, ch));
 }
 
 bool TextInput::deleteLeft() {
@@ -215,7 +214,7 @@ void TextInput::resetSelectionToCaret() {
     _selEnd = _caret;
 }
 
-void TextInput::replaceRange(size_t a, size_t b, const std::wstring& replacement) {
+bool TextInput::replaceRange(size_t a, size_t b, const std::wstring& replacement) {
     if (a > b) std::swap(a, b);
     a = floorGraphemeBoundary(_text, a);
     b = ceilGraphemeBoundary(_text, b);
@@ -223,8 +222,7 @@ void TextInput::replaceRange(size_t a, size_t b, const std::wstring& replacement
     // empty after maxLength clipping is checked again from the final candidate
     // below, while a real selection deletion remains a valid edit.
     const bool isNoOp = (a == b && replacement.empty());
-    if (isNoOp) return;
-    pushUndo();
+    if (isNoOp) return false;
     const std::wstring before = _text.substr(0, a);
     const std::wstring after  = _text.substr(b);
     std::wstring accepted = replacement;
@@ -237,10 +235,8 @@ void TextInput::replaceRange(size_t a, size_t b, const std::wstring& replacement
         }
     }
     std::wstring candidate = before + accepted + after;
-    if (candidate == _text) {
-        _undoStack.pop_back();
-        return;
-    }
+    if (candidate == _text) return false;
+    pushUndo();
     _text = std::move(candidate);
     _caret = a + accepted.size();
     _selStart = _caret;
@@ -249,6 +245,7 @@ void TextInput::replaceRange(size_t a, size_t b, const std::wstring& replacement
         _onTextChanged(_text);
     }
     markDirty();
+    return true;
 }
 
 bool TextInput::onMouseButtonDown(const UIMouseEvent& e) {
@@ -426,9 +423,7 @@ bool TextInput::onTextInputText(const std::wstring& text) {
         accepted.push_back(ch);
     }
     if (accepted.empty()) return true;
-    const std::wstring before = _text;
-    replaceRange(_selStart, _selEnd, accepted);
-    return _text != before;
+    return replaceRange(_selStart, _selEnd, accepted);
 }
 
 bool TextInput::onKeyDown(int keyCode) {
@@ -616,16 +611,7 @@ bool TextInput::onImeCompositionEnd(const std::string& committed) {
     // Commit replaces the current selection (or inserts at caret if no
     // selection). reject if !_hasFocus (host bypass). reject if
     // _readOnly (drop the candidate entirely without writing).
-    if (!_readOnly) {
-        std::wstring committedText = decodeUtf8Text(committed);
-        if (!committedText.empty()) {
-            // Use replaceRange to honor selection; the pre-edit candidate
-            // never made it into _text (it lives in _compositionPreview),
-            // so the current selection is whatever the user typed into
-            // BEFORE composition started.
-            replaceRange(_selStart, _selEnd, committedText);
-        }
-    }
+    onTextInputText(decodeUtf8Text(committed));
     _compositionPreview.clear();
     _compositionCaretBytes = 0;
     _composing = false;
@@ -957,7 +943,7 @@ void TextInput::pushUndo() {
 }
 
 void TextInput::undo() {
-    if (_undoStack.empty()) return;
+    if (_readOnly || _undoStack.empty()) return;
     // Push the current state onto redo so redo can return here.
     _redoStack.push_back(captureSnapshot());
     // Pop the most recent undo entry and restore it.
@@ -967,7 +953,7 @@ void TextInput::undo() {
 }
 
 void TextInput::redo() {
-    if (_redoStack.empty()) return;
+    if (_readOnly || _redoStack.empty()) return;
     // Symmetric: push current state onto undo so the user can come
     // back here with another undo.
     _undoStack.push_back(captureSnapshot());

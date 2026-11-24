@@ -1015,4 +1015,31 @@ TEST_CASE(textinput_numeric_scrub_delta_bypasses_absolute_conversion) {
     CHECK_FALSE(input.onMouseButtonUp(UIMouseEvent({14.0f, 12.0f}, 0)));
 }
 
+TEST_CASE(noop_edit_keeps_redo_and_readonly_history_preserves_content) {
+    TextInput field;
+    field.setFocus(true);
+    field.setText(L"a");
+    field.setText(L"ab");
+    field.undo();
+    field.setSelection(0, 1);
+    CHECK_FALSE(field.insertChar(L'a'));
+    CHECK(field.canRedo());
+    field.setReadOnly(true);
+    field.redo();
+    CHECK(field.getText() == L"a");
+    field.setReadOnly(false);
+    field.redo();
+    field.setReadOnly(true);
+    field.undo();
+    CHECK(field.getText() == L"ab");
+}
+
+TEST_CASE(single_line_ime_commit_filters_line_breaks) {
+    TextInput field;
+    field.setFocus(true);
+    field.onImeCompositionStart("preedit", 0);
+    field.onImeCompositionEnd("one\r\ntwo");
+    CHECK(field.getText() == L"onetwo");
+}
+
 TEST_SUITE_END
