@@ -1572,7 +1572,7 @@ void UIManager::cancelPendingPopupClose(Widget* popup) {
 bool UIManager::isPendingPopupClose(const Widget* popup) const {
     if (popup == nullptr) return false;
     for (const auto& entry : _pendingPopupCloses) {
-        if (entry.popup == popup) {
+        if (entry.popup == popup || entry.companion == popup) {
             return true;
         }
     }
@@ -1617,6 +1617,7 @@ void UIManager::flushPendingPopupCloses() {
 void UIManager::openModal(Modal* modal) {
     if (modal == nullptr) return;
     if (_overlayRoot == nullptr) return;
+    cancelPendingPopupClose(modal);
 
     // Single-active invariant (Q14): opening B closes A. We can't call
     // closeModal(A) here because A's _onClose should NOT fire (a chain of

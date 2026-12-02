@@ -340,7 +340,8 @@ backing。Additive/Multiply/Screen 只改变 RGB blend 方程，alpha 一律独�
 2. `addChild` 将子控件纳入 `destroyWidgetTree` 的递归范围，但 `Widget` 析构本身不删除 children；`addChildExternal` 只用于调用方或专用管理器明确管理生命周期的场景。
 3. Widget 析构时必须从父树解绑，避免父节点保留悬空指针。
 4. UIManager overlay 管理 Popup、Tooltip、Modal dimmer、drag ghost 的层级和关闭顺序。
-5. Popup 关闭可异步淡出；请求关闭后，不应假定原指针仍然有效。
+5. Popup 关闭可异步淡出。关闭中的 Modal 及其遮罩只绘制过渡。重新打开同一 Modal
+   会撤回待执行的卸载并恢复输入。
 6. `DockCard::setContent` 接管 content。替换 content 时旧树会销毁。
 7. `Modal::setDimmerOwned` 接管 dimmer；`setDimmer` 是非拥有引用。
 8. `ScrollView::setContentOwned`、`Modal::setContentOwned`、`ModalDialog::setBodyContentOwned` 和

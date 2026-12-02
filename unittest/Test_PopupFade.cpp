@@ -184,6 +184,64 @@ TEST_CASE(modal_close_fades_then_detaches) {
     ui.shutdown();
 }
 
+TEST_CASE(modal_reopen_cancels_pending_close_and_restores_button_input) {
+    MockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+    ui.setClientSize(320.0f, 200.0f);
+    Modal modal;
+    modal.setPosition({80.0f, 40.0f});
+    modal.setSize({140.0f, 80.0f});
+    auto* button = new Button();
+    modal.setContentOwned(button);
+    int clicks = 0;
+    button->setOnClicked([&] { ++clicks; });
+
+    modal.openModal();
+    ui.update(0.25f);
+    CHECK(ui.onMouseButtonDown(100.0f, 60.0f, 0));
+    CHECK(ui.onMouseButtonUp(100.0f, 60.0f, 0));
+    CHECK(clicks == 1);
+    modal.closeModal();
+    modal.openModal();
+    ui.update(0.25f);
+    CHECK(modal.isOpen());
+    CHECK(ui.onMouseButtonDown(100.0f, 60.0f, 0));
+    CHECK(ui.onMouseButtonUp(100.0f, 60.0f, 0));
+    CHECK(clicks == 2);
+    modal.closeModal();
+    ui.update(0.25f);
+    CHECK(ui.getOverlayRoot()->getChildren().empty());
+    ui.shutdown();
+}
+
+TEST_CASE(closing_modal_dimmer_fades_without_blocking_the_underlying_button) {
+    UIManager ui;
+    ui.initialize(nullptr);
+    ui.setClientSize(320.0f, 200.0f);
+    auto* button = new Button();
+    button->setPosition({10.0f, 10.0f});
+    button->setSize({80.0f, 30.0f});
+    ui.root()->addChild(button);
+    ui.layout();
+    int clicks = 0;
+    button->setOnClicked([&] { ++clicks; });
+
+    Modal modal;
+    modal.setPosition({100.0f, 50.0f});
+    modal.setSize({140.0f, 80.0f});
+    modal.openModal();
+    ui.update(0.25f);
+    modal.closeModal();
+    CHECK(ui.getOverlayRoot()->getChildren().size() == 2u);
+    CHECK(ui.onMouseButtonDown(20.0f, 20.0f, 0));
+    CHECK(ui.onMouseButtonUp(20.0f, 20.0f, 0));
+    CHECK(clicks == 1);
+    ui.update(0.25f);
+    CHECK(ui.getOverlayRoot()->getChildren().empty());
+    ui.shutdown();
+}
+
 TEST_CASE(tooltip_show_fades_in_hide_fades_out) {
     MockRenderer backend;
     UIManager ui;
