@@ -140,6 +140,42 @@ TEST_CASE(svg_path_parser_supports_complete_command_family) {
     CHECK_FLOAT_EQ(call.floatParam1, 3.0f, 1e-4f);
 }
 
+TEST_CASE(svg_arc_accepts_adjacent_flags_and_endpoint) {
+    for (const char* ending : {"0 1 18 12", "01 18 12", "0118 12"}) {
+        const std::string source =
+            R"svg(<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff">
+                <path d="M3 12 A9 9 0 )svg" + std::string(ending) + R"svg("/></svg>)svg";
+        const auto document = SvgDocument::parse(source);
+        CHECK_NOT_NULL(document);
+        if (!document) continue;
+        MockRenderer renderer;
+        CHECK(document->draw(renderer, FRectangle(0, 0, 24, 24), FVector4(1, 1, 1, 1)));
+        CHECK(renderer.getDrawCalls().size() == 1u);
+    }
+}
+
+TEST_CASE(svg_fill_uses_open_contour_winding_without_closing_its_stroke) {
+    struct ContourCapture : MockRenderer {
+        std::vector<std::pair<bool, PathWinding>> submitted;
+        void addPathContour(PathHandle path, const FVector2* points, int count,
+                            bool closed, PathWinding winding) override {
+            submitted.emplace_back(closed, winding);
+            MockRenderer::addPathContour(path, points, count, closed, winding);
+        }
+    } renderer;
+    const auto document = SvgDocument::parse(R"svg(
+        <svg viewBox="0 0 24 24" fill="#ffffff" stroke="#ffffff">
+            <path d="M1 1h22v22h-22Z M5 5v14h14v-14"/>
+        </svg>)svg");
+    CHECK_NOT_NULL(document);
+    if (!document) return;
+    CHECK(document->draw(renderer, FRectangle(0, 0, 24, 24), FVector4(1, 1, 1, 1)));
+    const std::vector<std::pair<bool, PathWinding>> expected{
+        {true, PathWinding::CounterClockwise}, {true, PathWinding::Clockwise},
+        {true, PathWinding::CounterClockwise}, {false, PathWinding::CounterClockwise}};
+    CHECK(renderer.submitted == expected);
+}
+
 TEST_CASE(svg_filled_paths_use_current_color_and_preserve_paint_order) {
     const char* source = R"svg(
         <svg viewBox="0 0 24 24" fill="currentColor">

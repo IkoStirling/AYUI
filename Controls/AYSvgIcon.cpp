@@ -395,10 +395,10 @@ private:
 
     bool readFlag(bool& value)
     {
-        float number = 0.0f;
-        if (!readNumber(number)) return false;
-        if (number != 0.0f && number != 1.0f) return fail("SVG arc flag must be 0 or 1");
-        value = number == 1.0f;
+        skipSeparators();
+        if (_cursor == _end || (*_cursor != '0' && *_cursor != '1'))
+            return fail("SVG arc flag must be 0 or 1");
+        value = *_cursor++ == '1';
         return true;
     }
 
@@ -995,18 +995,20 @@ bool SvgDocument::draw(IRenderBackend& renderer, const math::FRectangle& bounds,
             flattenPath(path, scale, renderer.getUiScale());
         for (FlattenedContour& contour : contours) {
             for (math::FVector2& point : contour.points) point = transform(point);
-            if (contour.closed) contour.signedArea = contourArea(contour.points);
         }
-
-        float referenceArea = 0.0f;
-        for (const FlattenedContour& contour : contours) {
-            if (contour.closed && std::fabs(contour.signedArea) > std::fabs(referenceArea)) {
-                referenceArea = contour.signedArea;
-            }
-        }
-        const float referenceSign = referenceArea < 0.0f ? -1.0f : 1.0f;
 
         if (path.style.fill.kind != SvgPaintKind::None) {
+            // SVG fills close every contour, including ones without Z.
+            // Retain the authored closure flag for strokes below.
+            float referenceArea = 0.0f;
+            for (FlattenedContour& contour : contours) {
+                if (contour.points.size() < 3u) continue;
+                contour.signedArea = contourArea(contour.points);
+                if (std::fabs(contour.signedArea) > std::fabs(referenceArea)) {
+                    referenceArea = contour.signedArea;
+                }
+            }
+            const float referenceSign = referenceArea < 0.0f ? -1.0f : 1.0f;
             const auto handle = renderer.createPath();
             bool hasFill = false;
             for (const FlattenedContour& contour : contours) {
