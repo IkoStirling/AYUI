@@ -3,6 +3,7 @@
 #include "AYUI/UIManager.h"
 #include "AYUI/Style.h"
 #include "AYUI/TextMeasure.h"
+#include "AYUI/DisplayList.h"
 #include "AYUI/UnicodeText.h"
 #include "AYUI/Clipboard.h"
 #include "AYUI/UIKeyCode.h"
@@ -1203,11 +1204,19 @@ bool TextArea::applyIndent(bool unindent) {
 std::vector<TextArea::VisualLine>& TextArea::buildVisualLines(
     float availableWidth, IRenderBackend* backend) const {
     availableWidth = std::max(1.0f, availableWidth);
+    if (backend == nullptr) {
+        if (const UIManager* ui = UIManager::tryGet()) backend = ui->backend();
+    }
+    // Paint and hit testing may go through different recorders backed by
+    // the same metrics. Key the projection on the underlying provider.
+    while (const auto* recorder = dynamic_cast<const DisplayListRecorder*>(backend)) {
+        backend = &recorder->metricsBackend();
+    }
 
     // Audit H-R-1..3: pre-fix, this method rebuilt every visual line on
     // every call, including the render path which fires every frame.
     // Memoize keyed on (text content hash, availableWidth rounded to a
-    // pixel, wordWrap flag, line height). invalidateDocument() bumps the
+    // pixel, wordWrap flag, line height, metrics provider). invalidateDocument() bumps the
     // dirty flag whenever _lines change. Width changes (resize, gutter
     // toggle, font size change) are caught by the availableWidth +
     // lineHeight comparison below.
@@ -1216,6 +1225,7 @@ std::vector<TextArea::VisualLine>& TextArea::buildVisualLines(
     auto recomputeHash = [&]() -> size_t {
         size_t h = static_cast<size_t>(_wordWrap ? 1 : 0)
             * 1315423911u + static_cast<size_t>(lineHeightKey) * 2654435769u;
+        h ^= std::hash<IRenderBackend*>{}(backend) + 0x9e3779b9u + (h << 6) + (h >> 2);
         for (const auto& l : _lines) {
             h ^= std::hash<std::wstring>{}(l) + 0x9e3779b9u
                 + (h << 6) + (h >> 2);

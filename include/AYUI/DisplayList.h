@@ -75,6 +75,8 @@ public:
 
     bool isCacheable() const { return _cacheable; }
     bool isFrameCapture() const { return _frameCapture; }
+    /// Return the backend whose text measurements this recorder forwards.
+    IRenderBackend& metricsBackend() const { return _target; }
 
     // Some complex containers render selected children inside onRender to
     // preserve background/content/chrome order. Keep that child traversal as

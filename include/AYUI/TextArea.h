@@ -173,7 +173,8 @@ public:
     // Test_TextAreaMeasure). The VisualLine struct is also exposed so
     // tests can inspect logicalLine / startCol / endCol. Hosts should
     // NOT call this directly — use the rendered output. The cache
-    // key is (text content hash, availableWidth, wordWrap, lineHeight).
+    // key includes text content, availableWidth, wordWrap, lineHeight and the
+    // underlying text measurement backend.
     struct VisualLine {
         int logicalLine = 0;
         int startCol = 0;
@@ -287,7 +288,7 @@ private:
     // measurement per call (and O(N) calls inside the wrap loop).
     // The result was a per-frame O(N×M) storm on long buffers. We
     // memoize the result keyed on (text content hash, availableWidth,
-    // wordWrap, lineHeight). invalidateDocument() bumps the version;
+    // wordWrap, lineHeight, measurement backend). invalidateDocument() bumps the version;
     // setSize()/setWordWrap()/setLineHeight() bump via the same gate.
     mutable std::vector<VisualLine> _cachedVisualLines;
     mutable size_t _visualLinesContentHash = 0u;

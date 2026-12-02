@@ -2,6 +2,7 @@
 #include "AYUI/TextArea.h"
 #include "AYUI/UIManager.h"
 #include "AYUI/MockRenderer.h"
+#include "AYUI/DisplayList.h"
 #include "AYUI/TextMeasure.h"
 #include <iostream>
 
@@ -308,6 +309,35 @@ TEST_CASE(textarea_visual_lines_cached_when_unchanged) {
     CHECK(&sixth == &fourth);
 
     ui.shutdown();
+}
+
+TEST_CASE(textarea_rewraps_for_a_new_metrics_backend_and_shares_recording_cache) {
+    struct CountingBackend : WideMockRenderer {
+        TextMetrics measureText(const std::wstring& text, int size, float maxWidth) const override {
+            ++calls;
+            return WideMockRenderer::measureText(text, size, maxWidth);
+        }
+        mutable int calls = 0;
+    } backend;
+    UIManager manager;
+    manager.initialize(nullptr);
+    TextArea area;
+    area.setWordWrap(true);
+    area.setText(std::wstring(16, L'W'));
+    CHECK(area.getCachedVisualLines(60.0f).size() == 2u);
+
+    manager.initialize(&backend);
+    const auto& measured = area.getCachedVisualLines(60.0f);
+    CHECK(measured.size() == 4u);
+    CHECK(measured.front().endCol == 5);
+    CHECK(backend.calls > 0);
+    const int beforeRecording = backend.calls;
+    DisplayList commands;
+    DisplayListRecorder recorder(backend, commands);
+    const auto& recorded = area.getCachedVisualLines(60.0f, &recorder);
+    CHECK(recorded.size() == 4u);
+    CHECK(backend.calls == beforeRecording);
+    manager.shutdown();
 }
 
 TEST_SUITE_END

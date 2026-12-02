@@ -364,6 +364,7 @@ backing。Additive/Multiply/Screen 只改变 RGB blend 方程，alpha 一律独�
 - 键盘和文本输入发送给 focused Widget。
 - TabControl 切换或卸载活动页会释放该页内的焦点。重排时保留仍在挂接的活动页和焦点。
 - 用文件或 JSON 替换布局并清除焦点时，UIManager 结束宿主的文本编辑状态。
+- TextArea 切换测量后端时重建换行。底层测量相同的命令记录器复用换行缓存。
 - IME composition/commit 使用 UTF-8 字节输入，TextInput/TextArea 转换为平台 `wstring` 表示。
 - TextInput 插入后将光标置于合并字素末端，后续输入保留合并结果。
 - `UIEvent` 通过 `Widget::bubbleEvent` 向父树冒泡，handled 后停止。
