@@ -1022,6 +1022,51 @@ TEST_CASE(animation_timeline_scrolls_tracks_and_updates_one_track_in_place) {
     CHECK(renderer.getDrawCalls().size() > 10u);
 }
 
+TEST_CASE(animation_keyframe_selection_preserves_redo_history) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(1360.0f, 820.0f);
+    const auto chrome = std::filesystem::path(AYUI_SOURCE_DIR)
+        / "../../EngineAssets/AYUI/ui/layout_editor.ui.json";
+    const auto loaded = ui.loadLayout(chrome.lexically_normal().string());
+    CHECK(loaded);
+    if (!loaded) return;
+
+    LayoutEditorSession session;
+    const auto attached = session.attach(ui, ui.root());
+    CHECK(attached);
+    if (!attached) return;
+    session.addWidget("Button");
+    CHECK(session.createAnimationClip("Motion"));
+    CHECK(session.addAnimationTrack(0, UIAnimationProperty::Opacity));
+    CHECK(session.captureAnimationKeyframe(0, 0, 0.0f, AnimationCurve::Linear));
+    CHECK(session.captureAnimationKeyframe(0, 0, 100.0f, AnimationCurve::Linear));
+    const auto& animations = session.animationLibrary();
+    const auto keyframes = [&]() -> const auto& {
+        return animations.clips().at(0).tracks.at(0).keyframes;
+    };
+    CHECK(keyframes().size() == 2);
+    session.undo();
+    CHECK(keyframes().size() == 1);
+    CHECK(session.canRedo());
+
+    CHECK(session.beginAnimationKeyframeDrag(0, 0, 0));
+    session.endAnimationKeyframeDrag();
+    CHECK(session.canRedo());
+    session.redo();
+    CHECK(keyframes().size() == 2);
+
+    CHECK(session.beginAnimationKeyframeDrag(0, 0, 0));
+    CHECK(session.updateAnimationKeyframeDrag(10.0f) == 0);
+    session.endAnimationKeyframeDrag();
+    CHECK(keyframes().front().timeMs == 10.0f);
+    session.undo();
+    CHECK(keyframes().front().timeMs == 0.0f);
+    session.redo();
+    CHECK(keyframes().front().timeMs == 10.0f);
+}
+
 TEST_CASE(validation_reports_animation_target_key_and_layout_conflicts) {
     Panel root;
     root.setId("document_root");

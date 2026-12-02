@@ -1951,13 +1951,8 @@ bool LayoutEditorSession::beginAnimationKeyframeDrag(
         return false;
     }
     stopAnimationPreview();
-    Snapshot before = captureSnapshot();
-    _animationKeyDragSnapshot = before;
-    if (!_mutationOpen) {
-        _history.recordApplied(std::make_unique<SnapshotHistoryCommand>(
-            *this, std::move(before), "Move animation keyframe"));
-        _mutationOpen = true;
-    }
+    endMutation();
+    _animationKeyDragSnapshot = captureSnapshot();
     _animationKeyDragActive = true;
     _animationKeyDragChanged = false;
     _animationKeyDragClip = clipIndex;
@@ -2003,14 +1998,12 @@ int LayoutEditorSession::updateAnimationKeyframeDrag(float timeMs) {
 void LayoutEditorSession::endAnimationKeyframeDrag() {
     if (!_animationKeyDragActive) return;
     if (_animationKeyDragChanged) {
-        endMutation();
+        _history.recordApplied(std::make_unique<SnapshotHistoryCommand>(
+            *this, std::move(*_animationKeyDragSnapshot), "Move animation keyframe"));
         (void)previewAnimationFrame(
             _animationKeyDragClip, _animationPreviewTimeMs);
         syncAnimationEditor();
         setStatus(L"Animation keyframe moved");
-    } else {
-        _history.discardLastApplied();
-        _mutationOpen = false;
     }
     _animationKeyDragActive = false;
     _animationKeyDragChanged = false;
@@ -2031,8 +2024,6 @@ void LayoutEditorSession::cancelAnimationKeyframeDrag() {
     std::optional<Snapshot> rollback = std::move(_animationKeyDragSnapshot);
 
     if (_animationPreviewBaseline.has_value()) stopAnimationPreview();
-    _history.discardLastApplied();
-    _mutationOpen = false;
     _animationKeyDragActive = false;
     _animationKeyDragChanged = false;
     _animationKeyDragSnapshot.reset();

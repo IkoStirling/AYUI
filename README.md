@@ -440,7 +440,7 @@ scrub、关键帧拖动、滚轮缩放、中键平移、纵向轨道滚动和当
 轨道涉及的 authored 属性，后续采样不会反序列化或重建 Widget 树，Stop 或下一次编辑会恢复源值，
 预览结果不进入 dirty 文档。缺失目标、空/单关键帧轨道以及与
 Anchor、VBox/HBox/Grid 几何权属冲突的轨道都会进入 Validation；重命名 Widget ID 会原子更新轨道引用。
-拖动关键帧作为单次可撤销事务提交，连续移动仅增量刷新当前轨道与预览，释放后才重建结构化编辑列表；
+拖动关键帧在释放时提交为一次撤销操作，单击选中和取消拖动保留重做记录。连续移动仅增量刷新当前轨道与预览，释放后才重建结构化编辑列表；
 窗口失焦或 capture cancel 会回滚该事务。选中关键帧后可直接编辑 Bezier 的四个控制点，或 Spring
 的 mass/stiffness/damping/initialVelocity 和 overshoot clamp；参数、时间轴预览、运行时采样与 JSON
 往返共用同一求值路径。
