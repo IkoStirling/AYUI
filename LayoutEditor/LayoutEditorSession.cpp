@@ -273,13 +273,15 @@ std::vector<std::wstring> propertyOptionLabels(AuthoringProperty property) {
 }
 
 std::string readFileToString(const std::string& path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file.is_open()) {
+    try {
+        std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
+        if (!file.is_open()) return {};
+        std::ostringstream ss;
+        ss << file.rdbuf();
+        return ss.str();
+    } catch (const std::filesystem::filesystem_error&) {
         return {};
     }
-    std::ostringstream ss;
-    ss << file.rdbuf();
-    return ss.str();
 }
 
 bool writeStringToFile(const std::string& path, const std::string& text) {
@@ -6239,7 +6241,8 @@ bool LayoutEditorSession::onKeyDown(int uiKeyCode) {
         return false;
     }
 
-    if (modifiersCtrl() && uiKeyCode == UIKey_Z) {
+    const bool editingText = chromeEditingText();
+    if (!editingText && modifiersCtrl() && uiKeyCode == UIKey_Z) {
         if (modifiersShift()) {
             redo();
         } else {
@@ -6247,7 +6250,7 @@ bool LayoutEditorSession::onKeyDown(int uiKeyCode) {
         }
         return true;
     }
-    if (modifiersCtrl() && uiKeyCode == UIKey_Y) {
+    if (!editingText && modifiersCtrl() && uiKeyCode == UIKey_Y) {
         redo();
         return true;
     }
@@ -6256,7 +6259,7 @@ bool LayoutEditorSession::onKeyDown(int uiKeyCode) {
         return true;
     }
 
-    if (chromeEditingText()) {
+    if (editingText) {
         return false;
     }
 
@@ -9963,7 +9966,7 @@ void LayoutEditorSession::remintTreeIds(Widget* root) {
                 prefix = "w";
             }
         }
-        n->setId(makeUniqueId(prefix));
+        n->setId(makeUniqueId(prefix, root));
         std::vector<Widget*> children;
         collectAuthoredChildren(n, children);
         for (Widget* c : children) {

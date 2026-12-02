@@ -346,6 +346,69 @@ TEST_CASE(saving_and_recovery_use_authored_state_during_editor_preview) {
     ui.shutdown();
 }
 
+TEST_CASE(designer_keeps_text_undo_distinct_and_reopens_a_unicode_duplicate) {
+    ayt::test::ScratchDirectory scratch("designer-command-roundtrip");
+    const auto utf8Path = (scratch.path() / u8"layout-\u0141.ui.json").u8string();
+    const std::string path(utf8Path.begin(), utf8Path.end());
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(1360.0f, 820.0f);
+    const auto chrome = std::filesystem::path(AYUI_SOURCE_DIR)
+        / "../../EngineAssets/AYUI/ui/layout_editor.ui.json";
+    const bool loaded = ui.loadLayout(chrome.lexically_normal().string());
+    CHECK(loaded);
+    if (!loaded) return;
+
+    LayoutEditorSession session;
+    const bool attached = session.attach(ui, ui.root());
+    CHECK(attached);
+    if (!attached) return;
+    session.addWidget("Panel");
+    auto* original = session.selected();
+    CHECK_NOT_NULL(original);
+    if (!original) return;
+    const auto originalId = original->getId();
+    session.addWidget("Button");
+    session.selectById(originalId);
+    session.addWidget("Button");
+    session.selectById(originalId);
+    session.duplicateSelection();
+    auto* duplicate = session.selected();
+    CHECK(duplicate != nullptr && duplicate != original);
+    if (!duplicate) return;
+    CHECK(duplicate->getChildren().size() == 2u);
+    if (duplicate->getChildren().size() == 2u) {
+        CHECK(duplicate->getChildren()[0]->getId()
+              != duplicate->getChildren()[1]->getId());
+    }
+    const auto duplicateId = duplicate->getId();
+    CHECK(session.saveAs(path));
+
+    auto* search = dynamic_cast<TextInput*>(ui.findById("hierarchy_search"));
+    CHECK_NOT_NULL(search);
+    if (search) {
+        ui.setFocus(search);
+        search->setText(L"A");
+        search->onKeyDown(UIKey_End);
+        CHECK(ui.onTextInput(L'B'));
+        CHECK(search->getText() == L"AB");
+        ui.onKeyDown(UIKey_Control);
+        const bool handledByDesigner = session.onKeyDown(UIKey_Z);
+        CHECK_FALSE(handledByDesigner);
+        if (!handledByDesigner) CHECK(ui.onKeyDown(UIKey_Z));
+        ui.onKeyUp(UIKey_Control);
+        CHECK(search->getText() == L"A");
+        CHECK_FALSE(session.isDirty());
+        ui.setFocus(nullptr);
+    }
+    CHECK(session.open(path));
+    session.selectById(duplicateId);
+    CHECK(session.selected() != nullptr && session.selected()->getId() == duplicateId);
+    session.detach();
+    ui.shutdown();
+}
+
 TEST_CASE(authoring_registry_is_the_single_palette_and_schema_source) {
     WidgetAuthoringRegistry& registry = WidgetAuthoringRegistry::get();
     std::unordered_set<std::string> types;
