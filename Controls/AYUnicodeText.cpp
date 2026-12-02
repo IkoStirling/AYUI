@@ -284,15 +284,57 @@ size_t codePointIndexAt(const std::vector<CodePoint>& cps, size_t textIndex) {
     return static_cast<size_t>((it - cps.begin()) - 1);
 }
 
+TextDirection strongDirection(uint32_t cp) {
+    // Ignore weak and neutral characters when choosing the paragraph base.
+    if (cp < 0x80u) {
+        return inRange(cp, 'A', 'Z') || inRange(cp, 'a', 'z')
+            ? TextDirection::LeftToRight : TextDirection::Auto;
+    }
+    if (isWhitespace(cp) || isControl(cp) || isExtend(cp)
+        || isExtendedPictographic(cp) || isEuropeanOrArabicNumber(cp)
+        || cp == 0x200cu || cp == 0x200du || cp == 0x2069u) {
+        return TextDirection::Auto;
+    }
+    if (cp == 0x200eu) return TextDirection::LeftToRight;
+    if (cp == 0x200fu || cp == 0x061cu) return TextDirection::RightToLeft;
+#if defined(_WIN32)
+    // CTYPE2 classifies BMP characters. Supplementary characters use the
+    // portable ranges because Windows classifies the surrogate units separately.
+    if (cp <= 0xffffu) {
+        const wchar_t ch = static_cast<wchar_t>(cp);
+        WORD type = 0;
+        if (::GetStringTypeW(CT_CTYPE2, &ch, 1, &type)) {
+            if (type == C2_LEFTTORIGHT) return TextDirection::LeftToRight;
+            if (type == C2_RIGHTTOLEFT) return TextDirection::RightToLeft;
+            return TextDirection::Auto;
+        }
+    }
+#endif
+    if (isRtlStrong(cp)) return TextDirection::RightToLeft;
+    if (isOpeningPunctuation(cp) || isClosingPunctuation(cp) || isBreakPunctuation(cp)
+        || inRange(cp, 0x2000u, 0x206fu) || cp == 0x00a0u || cp == 0xfeffu) {
+        return TextDirection::Auto;
+    }
+    return TextDirection::LeftToRight;
+}
+
 void assignPortableBidi(UnicodeTextAnalysis& out,
                         const std::vector<CodePoint>& cps,
                         TextDirection requested) {
     bool baseRtl = requested == TextDirection::RightToLeft;
     if (requested == TextDirection::Auto) {
+        size_t isolateDepth = 0;
         for (const CodePoint& cp : cps) {
-            if (isRtlStrong(cp.value)) { baseRtl = true; break; }
-            if (!isWhitespace(cp.value) && !isControl(cp.value)
-                && !isEuropeanOrArabicNumber(cp.value)) break;
+            if (inRange(cp.value, 0x2066u, 0x2068u)) {
+                ++isolateDepth;
+            } else if (isolateDepth != 0) {
+                if (cp.value == 0x2069u) --isolateDepth;
+            } else {
+                const TextDirection strong = strongDirection(cp.value);
+                if (strong == TextDirection::Auto) continue;
+                baseRtl = strong == TextDirection::RightToLeft;
+                break;
+            }
         }
     }
     out.baseRightToLeft = baseRtl;
@@ -309,21 +351,20 @@ void assignPortableBidi(UnicodeTextAnalysis& out,
 
 #if defined(_WIN32)
 void augmentWithUniscribe(const std::wstring& text,
-                          TextDirection requested,
                           UnicodeTextAnalysis& out) {
-    if (text.empty() || text.size() > static_cast<size_t>(INT_MAX)) return;
+    if (text.empty() || text.size() >= static_cast<size_t>(INT_MAX)) return;
     const int length = static_cast<int>(text.size());
     std::vector<SCRIPT_ITEM> items(static_cast<size_t>(length) + 2u);
+    SCRIPT_CONTROL control{};
     SCRIPT_STATE state{};
-    if (requested == TextDirection::RightToLeft) state.uBidiLevel = 1;
+    state.uBidiLevel = out.baseRightToLeft ? 1 : 0;
     int itemCount = 0;
-    HRESULT hr = ::ScriptItemize(text.data(), length, length + 1, nullptr,
-                                 requested == TextDirection::Auto ? nullptr : &state,
+    HRESULT hr = ::ScriptItemize(text.data(), length, length + 1, &control, &state,
                                  items.data(), &itemCount);
     if (FAILED(hr) || itemCount <= 0) return;
 
     std::vector<uint8_t> levels(static_cast<size_t>(length),
-                                requested == TextDirection::RightToLeft ? 1u : 0u);
+                                out.baseRightToLeft ? 1u : 0u);
     std::vector<SCRIPT_LOGATTR> attrs(static_cast<size_t>(length));
     for (int item = 0; item < itemCount; ++item) {
         const int begin = items[static_cast<size_t>(item)].iCharPos;
@@ -335,12 +376,6 @@ void augmentWithUniscribe(const std::wstring& text,
                       &items[static_cast<size_t>(item)].a, attrs.data() + begin);
     }
 
-    if (requested == TextDirection::Auto) {
-        out.baseRightToLeft = !items.empty()
-            && (items.front().a.s.uBidiLevel & 1u) != 0u;
-    } else {
-        out.baseRightToLeft = requested == TextDirection::RightToLeft;
-    }
     for (UnicodeTextCluster& cluster : out.clusters) {
         const size_t start = std::min(cluster.textStart, levels.size() - 1u);
         cluster.bidiLevel = levels[start];
@@ -554,7 +589,7 @@ UnicodeTextAnalysis analyzeUnicodeText(const std::wstring& text,
 
     assignPortableBidi(out, cps, direction);
 #if defined(_WIN32)
-    augmentWithUniscribe(text, direction, out);
+    augmentWithUniscribe(text, out);
 #endif
     return out;
 }

@@ -323,8 +323,9 @@ backing。Additive/Multiply/Screen 只改变 RGB blend 方程，alpha 一律独�
    下划线、删除线、字距和基线偏移；paragraph layout 支持显式换行、word/character wrap、
    left/center/right/justify、垂直对齐、行高/行距、最大行数、clip/ellipsis，并输出
    fragments/lines/contentSize/caret stops。`UnicodeText` 先按扩展字素簇切分，再计算 UAX #14 兼容
-   soft break 与 bidi level；Windows 使用 Uniscribe 的系统 Unicode 表增强 itemize/break，portable
-   路径提供确定性子集。每一行按 UAX #9 L2 进行可视重排。后端 `shapeText()` 返回与实际 draw path
+   soft break 与 bidi level。自动方向用段落首个强字符确定，跳过数字、标点及隔离区内容。Windows
+   将该方向或显式指定的方向传给 Uniscribe，portable 路径提供确定性子集。每一行按 UAX #9 L2
+   进行可视重排。后端 `shapeText()` 返回与实际 draw path
    相同的 source cluster/advance；一个 shaping cluster 内不可换行，letter spacing 只应用一次。
    justified whitespace 必须成为独立 advance，不能合并后丢失额外间距。
 6. **Clipboard**：Win32 使用系统 API；macOS 使用 pbcopy/pbpaste；Linux 优先 Wayland

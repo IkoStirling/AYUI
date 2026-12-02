@@ -100,6 +100,33 @@ TEST_CASE(unicode_bidi_keeps_ltr_number_run_inside_rtl_paragraph) {
     CHECK(evenLevelCount >= 2u);
 }
 
+TEST_CASE(unicode_bidi_auto_uses_the_first_strong_character) {
+    for (const std::wstring text : {L"(\u05d0\u05d1\u05d2)", L"... \u05d0\u05d1\u05d2",
+                                    L"123 \u05d0\u05d1\u05d2", L"\u0661\u0662 \u05d0",
+                                    L"\U0001f600\u05d0\u05d1\u05d2",
+                                    L"\u2067ABC\u2069\u05d0"}) {
+        CHECK(analyzeUnicodeText(text).baseRightToLeft);
+    }
+    CHECK(!analyzeUnicodeText(L"... ABC \u05d0").baseRightToLeft);
+    CHECK(!analyzeUnicodeText(L"(123)").baseRightToLeft);
+}
+
+TEST_CASE(unicode_bidi_rtl_paragraph_reorders_mixed_script_runs) {
+    const std::wstring text = L"\u05d0\u05d1\u05d2 ABC";
+    const auto automatic = analyzeUnicodeText(text);
+    const auto ltr = analyzeUnicodeText(text, TextDirection::LeftToRight);
+    const auto rtl = analyzeUnicodeText(text, TextDirection::RightToLeft);
+    CHECK(automatic.baseRightToLeft);
+    CHECK(!ltr.baseRightToLeft);
+    CHECK(rtl.baseRightToLeft);
+    CHECK(automatic.clusters[4].bidiLevel == 2u);
+    CHECK(ltr.clusters[4].bidiLevel == 0u);
+    CHECK(rtl.clusters[4].bidiLevel == 2u);
+    const std::vector<size_t> expected{4, 5, 6, 3, 2, 1, 0};
+    CHECK(reorderUnicodeClusters(automatic, 0, automatic.clusters.size()) == expected);
+    CHECK(reorderUnicodeClusters(rtl, 0, rtl.clusters.size()) == expected);
+}
+
 TEST_CASE(unicode_utf8_decoder_preserves_supplementary_codepoint) {
     const std::wstring decoded = decodeUtf8Text("\xf0\x9f\x98\x80");
     CHECK(decoded == L"\U0001f600");

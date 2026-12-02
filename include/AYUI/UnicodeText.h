@@ -28,9 +28,11 @@ struct UnicodeTextAnalysis {
     bool baseRightToLeft = false;
 };
 
-// Analyze grapheme boundaries, paragraph direction, bidi embedding levels and
-// UAX #14-compatible soft line-break opportunities. Windows augments the
-// portable rules with Uniscribe's current OS Unicode tables.
+/** @brief Analyze grapheme boundaries, paragraph direction, bidi embedding
+ * levels and UAX #14-compatible soft line-break opportunities.
+ * Auto takes the first strong character outside bidi isolates as the base.
+ * On Windows Uniscribe resolves runs using that base or the explicit direction.
+ */
 UnicodeTextAnalysis analyzeUnicodeText(
     const std::wstring& text,
     TextDirection direction = TextDirection::Auto);
