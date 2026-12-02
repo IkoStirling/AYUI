@@ -1,4 +1,5 @@
 #include "AYTest.h"
+#include "AYTestFixtures.h"
 
 #include "AYUI/Button.h"
 #include "AYUI/GridPanel.h"
@@ -29,6 +30,7 @@
 #include "AYUI/TextInput.h"
 #include "AYUI/TreeView.h"
 #include "AYUI/UIAnimation.h"
+#include "AYUI/UIManager.h"
 #include "AYUI/Widget.h"
 
 #include <string>
@@ -120,6 +122,52 @@ TEST_CASE(layout_session_uses_shared_history_for_structural_edits) {
     CHECK(session.canUndo());
     CHECK_FALSE(session.canRedo());
     CHECK(session.isDirty());
+    session.detach();
+    ui.shutdown();
+}
+
+TEST_CASE(saving_with_a_focused_submitted_property_keeps_undo_and_redo) {
+    ayt::test::ScratchDirectory scratch("layout-property-save-history");
+    const auto path = (scratch.path() / "layout.ui.json").string();
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(1360.0f, 820.0f);
+    const auto chrome = std::filesystem::path(AYUI_SOURCE_DIR)
+        / "../../EngineAssets/AYUI/ui/layout_editor.ui.json";
+    const bool loaded = ui.loadLayout(chrome.lexically_normal().string());
+    CHECK(loaded);
+    if (!loaded) return;
+
+    LayoutEditorSession session;
+    const bool attached = session.attach(ui, ui.root());
+    CHECK(attached);
+    if (!attached) return;
+    session.addWidget("Button");
+    auto* width = dynamic_cast<TextInput*>(ui.findById("prop_w"));
+    CHECK(session.selected() != nullptr && width != nullptr);
+    if (session.selected() == nullptr || width == nullptr) return;
+    const float originalWidth = session.selected()->getSize().x;
+    CHECK(session.saveAs(path));
+
+    ui.setFocus(width);
+    width->setText(L"237");
+    width->onKeyDown(UIKey_Enter);
+    CHECK_FLOAT_EQ(session.selected()->getSize().x, 237.0f, 1e-5f);
+    CHECK(ui.getFocusedWidget() == width);
+    ui.onKeyDown(UIKey_Control);
+    CHECK(session.onKeyDown(UIKey_S));
+    ui.onKeyUp(UIKey_Control);
+    session.pumpDeferred();
+    CHECK_FALSE(session.isDirty());
+
+    session.undo();
+    CHECK_FLOAT_EQ(session.selected()->getSize().x, originalWidth, 1e-5f);
+    CHECK(session.isDirty());
+    session.redo();
+    CHECK_FLOAT_EQ(session.selected()->getSize().x, 237.0f, 1e-5f);
+    CHECK_FALSE(session.isDirty());
+    ui.setFocus(nullptr);
     session.detach();
     ui.shutdown();
 }

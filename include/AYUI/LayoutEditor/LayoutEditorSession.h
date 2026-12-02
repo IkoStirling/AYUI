@@ -130,6 +130,7 @@ public:
 
     bool open(const std::string& path);
     bool save();
+    /// Finalizes applied property edits before recording the saved history position.
     bool saveAs(const std::string& path);
     // Writes the current in-memory layout without changing its document path,
     // dirty state, command history, or active preview mode.

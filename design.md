@@ -621,6 +621,7 @@ Loader registry 的 O(1) 快路径，并在 miss 时遍历实时树，使动态�
 小粒度 typed command，不再为每次文本提交、数值 scrub、枚举切换或颜色拖动复制整棵 Widget 树；
 连续交互仍 coalesce 为一个命令，并恢复命令前后的 dirty 状态。结构编辑、复杂内容和画布变换继续保存
 完整 JSON snapshot 作为可靠兜底，两种 entry 在同一 undo/redo 栈中严格保持时间顺序。
+保存会先结束已生效的属性事务，再将持久化成功的位置标为历史保存点。
 
 交互元数据采用宿主注入的 `LayoutControllerContract`：每个 Controller 列出 Handler 及允许接收的
 Widget event，空 event 集表示接受任意事件。`LayoutInteractionRegistry` 不持有 Controller 实例或

@@ -2132,6 +2132,7 @@ void LayoutEditorSession::bindPropField(const char* id, const char* field,
         commitPropField(fieldName, ti);
     });
     ti->setOnFocusLostNotify([this, fieldName, ti]() {
+        if (_suppressProp) return;
         commitPropField(fieldName, ti);
         endPropertyMutation();
     });
@@ -3443,6 +3444,7 @@ bool LayoutEditorSession::saveAs(const std::string& path) {
         return false;
     }
     if (_mode == Mode::Interact) setMode(Mode::Edit);
+    endPropertyMutation();
     const math::FVector2 previewSize = _docRoot->getSize();
     const bool restorePreview = previewOverridesDocumentSize();
     try {
@@ -6472,8 +6474,10 @@ void LayoutEditorSession::updatePropPanelVisibility() {
 }
 
 void LayoutEditorSession::syncPropertyStrip() {
-    updatePropPanelVisibility();
+    // Updating visibility may clear focus before the controls show the new
+    // values. Do not submit the old text back into the document during sync.
     _suppressProp = true;
+    updatePropPanelVisibility();
     auto setField = [](TextInput* ti, const std::wstring& v) {
         if (ti != nullptr) {
             ti->setText(v);
