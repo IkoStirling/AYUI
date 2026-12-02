@@ -2,6 +2,7 @@
 #include "AYTestFixtures.h"
 #include "AYUI/WidgetFactory.h"
 #include "AYUI/ComboBox.h"
+#include "AYUI/ColorPicker.h"
 #include "AYMath/MathUtils.h"
 #include "AYUI/LayoutLoader.h"
 #include "AYUI/I18n.h"
@@ -16,6 +17,8 @@
 #include "AYUI/ImageTexture.h"
 #include "AYUI/GridPanel.h"
 #include "AYUI/ScrollView.h"
+#include "AYUI/ProgressBar.h"
+#include "AYUI/Slider.h"
 #include "AYUI/RadioButton.h"
 #include "AYUI/RichText.h"
 #include "AYUI/Separator.h"
@@ -28,12 +31,14 @@
 #include "AYUI/Window.h"
 #include "AYUI/Box.h"
 #include "AYUI/Widget.h"
+#include "AYUI/WidgetSerializer.h"
 #include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <thread>
 #include <chrono>
 #include <cstdlib>
+#include <type_traits>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -66,6 +71,88 @@ TEST_CASE(test_layout_loader_basic) {
     CHECK_FLOAT_EQ(bounds.maxY - bounds.minY, 200.0f, 1e-5f);
 
     destroyWidgetTree(root);
+}
+
+TEST_CASE(layout_round_trip_keeps_common_opacity_and_supported_widget_fields) {
+    const char* document = R"({
+        "type":"Panel","opacity":0.8,"children":[
+            {"type":"TextInput","id":"input","opacity":0.4,
+             "placeholder":"Filter names","placeholderKey":"input.name"},
+            {"type":"ScrollBar","id":"bar","orientation":"horizontal"},
+            {"type":"ColorPicker","id":"picker","activePalette":1,"color":[0.8,0.2,0.3,0.4],
+             "paletteBanks":[{"name":"Project","colors":[]},
+                             {"name":"Studio","colors":[[0.8,0.2,0.3,0.4]]}]}
+        ]})";
+    UILayoutLoader loader;
+    Widget* first = loader.loadFromString(document);
+    CHECK_NOT_NULL(first);
+    if (!first) return;
+    const auto encoded = WidgetSerializer::serializeWidget(first);
+    destroyWidgetTree(first);
+
+    Widget* restored = loader.loadFromString(encoded);
+    CHECK_NOT_NULL(restored);
+    if (!restored) return;
+    CHECK_FLOAT_EQ(restored->getOpacity(), 0.8f, 1e-5f);
+    auto* input = dynamic_cast<TextInput*>(loader.findWidgetById("input"));
+    auto* bar = dynamic_cast<ScrollBar*>(loader.findWidgetById("bar"));
+    auto* picker = dynamic_cast<ColorPicker*>(loader.findWidgetById("picker"));
+    CHECK_NOT_NULL(input);
+    CHECK_NOT_NULL(bar);
+    CHECK_NOT_NULL(picker);
+    if (input) {
+        CHECK_FLOAT_EQ(input->getOpacity(), 0.4f, 1e-5f);
+        CHECK(input->getPlaceholder() == L"Filter names");
+        CHECK(input->getLocalizationKey("placeholder") == "input.name");
+    }
+    if (bar) CHECK(bar->getOrientation() == ScrollBar::Orientation::Horizontal);
+    if (picker) {
+        CHECK(picker->activePalette() == 1u);
+        CHECK(picker->paletteBanks().size() == 2u);
+        if (picker->paletteBanks().size() == 2u) {
+            CHECK(picker->paletteBanks()[1].name == L"Studio");
+            CHECK(picker->paletteBanks()[1].colors.size() == 1u);
+        }
+        CHECK_FLOAT_EQ(picker->color().x, 0.8f, 1e-5f);
+        CHECK_FLOAT_EQ(picker->color().w, 0.4f, 1e-5f);
+    }
+    destroyWidgetTree(restored);
+}
+
+TEST_CASE(layout_serializer_clone_applies_value_ranges_and_placeholder) {
+    Slider slider;
+    ProgressBar progress;
+    TextInput input;
+    slider.setValueRange(25.0f, 100.0f);
+    progress.setValueRange(25.0f, 100.0f);
+    slider.setValue(50.0f);
+    progress.setValue(50.0f);
+    input.setPlaceholder(L"Filter names");
+    input.setLocalizationKey("placeholder", "input.name");
+
+    auto checkRange = [](auto& source) {
+        using WidgetType = std::remove_reference_t<decltype(source)>;
+        Widget* cloned = WidgetSerializer::deserialize(WidgetSerializer::serializeWidget(&source));
+        auto* range = dynamic_cast<WidgetType*>(cloned);
+        CHECK_NOT_NULL(range);
+        if (range) {
+            CHECK_FLOAT_EQ(range->getMin(), 25.0f, 1e-5f);
+            CHECK_FLOAT_EQ(range->getMax(), 100.0f, 1e-5f);
+            CHECK_FLOAT_EQ(range->getValue(), 50.0f, 1e-5f);
+        }
+        destroyWidgetTree(cloned);
+    };
+    checkRange(slider);
+    checkRange(progress);
+
+    Widget* cloned = WidgetSerializer::deserialize(WidgetSerializer::serializeWidget(&input));
+    auto* restored = dynamic_cast<TextInput*>(cloned);
+    CHECK_NOT_NULL(restored);
+    if (restored) {
+        CHECK(restored->getPlaceholder() == L"Filter names");
+        CHECK(restored->getLocalizationKey("placeholder") == "input.name");
+    }
+    destroyWidgetTree(cloned);
 }
 
 TEST_CASE(test_layout_loader_button) {

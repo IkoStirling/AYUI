@@ -1,4 +1,5 @@
 #include "AYUI/WidgetSerializer.h"
+#include "AYWidgetFieldCodec.h"
 #include "AYUI/WidgetFactory.h"
 #include "AYUI/TextLabel.h"
 #include "AYUI/Button.h"
@@ -159,7 +160,7 @@ Widget* WidgetSerializer::deserialize(const std::string& jsonStr) {
         widget->setId(j.value("id", ""));
 
         const char* localizedProperties[] = {
-            "text", "title", "acceptText", "rejectText",
+            "text", "title", "placeholder", "acceptText", "rejectText",
             "accessibilityLabel", "accessibilityDescription",
             "accessibilityValue"
         };
@@ -415,20 +416,19 @@ Widget* WidgetSerializer::deserialize(const std::string& jsonStr) {
         }
 
         if (Slider* sl = dynamic_cast<Slider*>(widget)) {
-            if (j.contains("min"))  sl->setMin(j["min"].get<float>());
-            if (j.contains("max"))  sl->setMax(j["max"].get<float>());
-            if (j.contains("value")) sl->setValue(j["value"].get<float>());
+            widgetFields::readValueRange(j, *sl);
         }
 
         if (ProgressBar* pb = dynamic_cast<ProgressBar*>(widget)) {
-            if (j.contains("min"))  pb->setMin(j["min"].get<float>());
-            if (j.contains("max"))  pb->setMax(j["max"].get<float>());
-            if (j.contains("value")) pb->setValue(j["value"].get<float>());
+            widgetFields::readValueRange(j, *pb);
         }
 
         if (TextInput* ti = dynamic_cast<TextInput*>(widget)) {
             if (j.contains("text")) {
                 ti->setText(toWstring(j["text"].get<std::string>()));
+            }
+            if (j.contains("placeholder")) {
+                ti->setPlaceholder(toWstring(j["placeholder"].get<std::string>()));
             }
             if (j.contains("password")) {
                 ti->setPasswordMode(j["password"].get<bool>());
@@ -464,11 +464,7 @@ Widget* WidgetSerializer::deserialize(const std::string& jsonStr) {
         }
 
         if (ScrollBar* sb = dynamic_cast<ScrollBar*>(widget)) {
-            if (j.contains("orientation")) {
-                std::string o = j["orientation"].get<std::string>();
-                if (o == "vertical") sb->setOrientation(ScrollBar::Orientation::Vertical);
-                else if (o == "horizontal") sb->setOrientation(ScrollBar::Orientation::Horizontal);
-            }
+            widgetFields::readScrollBar(j, *sb);
         }
 
         if (ScrollView* scroll = dynamic_cast<ScrollView*>(widget)) {
@@ -630,39 +626,7 @@ Widget* WidgetSerializer::deserialize(const std::string& jsonStr) {
         }
 
         if (ColorPicker* picker = dynamic_cast<ColorPicker*>(widget)) {
-            if (j.contains("paletteBanks") && j["paletteBanks"].is_array()) {
-                std::vector<ColorPaletteBank> banks;
-                for (const auto& bankJson : j["paletteBanks"]) {
-                    if (!bankJson.is_object()) continue;
-                    ColorPaletteBank bank;
-                    bank.name = toWstring(bankJson.value("name", ""));
-                    if (bankJson.contains("colors")
-                        && bankJson["colors"].is_array()) {
-                        for (const auto& colorJson : bankJson["colors"]) {
-                            if (!colorJson.is_array()
-                                || colorJson.size() != 4u) continue;
-                            bank.colors.push_back({
-                                colorJson[0].get<float>(),
-                                colorJson[1].get<float>(),
-                                colorJson[2].get<float>(),
-                                colorJson[3].get<float>()});
-                        }
-                    }
-                    if (!bank.name.empty()) banks.push_back(std::move(bank));
-                }
-                if (!banks.empty()) picker->setPaletteBanks(std::move(banks));
-            }
-            if (j.contains("activePalette")) {
-                picker->setActivePalette(j["activePalette"].get<size_t>());
-            }
-            if (j.contains("color") && j["color"].is_array()
-                && j["color"].size() == 4u) {
-                picker->setColor({
-                    j["color"][0].get<float>(),
-                    j["color"][1].get<float>(),
-                    j["color"][2].get<float>(),
-                    j["color"][3].get<float>()}, false);
-            }
+            widgetFields::readColorPicker(j, *picker, toWstring);
         }
 
         if (TabControl* tc = dynamic_cast<TabControl*>(widget)) {
@@ -1444,7 +1408,7 @@ void WidgetSerializer::serializeWidgetToJson(Widget* widget, JsonHandle h) {
     }
 
     const char* localizedProperties[] = {
-        "text", "title", "acceptText", "rejectText",
+        "text", "title", "placeholder", "acceptText", "rejectText",
         "accessibilityLabel", "accessibilityDescription",
         "accessibilityValue"
     };
@@ -1525,6 +1489,9 @@ void WidgetSerializer::serializeWidgetToJson(Widget* widget, JsonHandle h) {
     else if (TextInput* ti = dynamic_cast<TextInput*>(widget)) {
         j["type"] = "TextInput";
         j["text"] = toUtf8(ti->getText());
+        if (!ti->getPlaceholder().empty()) {
+            j["placeholder"] = toUtf8(ti->getPlaceholder());
+        }
         j["password"] = ti->isPasswordMode();
         j["readOnly"] = ti->isReadOnly();
         j["maxLength"] = static_cast<int>(ti->getMaxLength());

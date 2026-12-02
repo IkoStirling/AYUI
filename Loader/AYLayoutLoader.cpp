@@ -1,4 +1,5 @@
 #include "AYUI/LayoutLoader.h"
+#include "AYWidgetFieldCodec.h"
 #include "../Controls/DockJsonImpl.h"
 #include "AYUI/WidgetFactory.h"
 #include "AYUI/I18n.h"
@@ -1000,6 +1001,9 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
 
     // Visible
     widget->setVisible(j.value("visible", true));
+    if (j.contains("opacity")) {
+        widget->setOpacity(j["opacity"].get<float>());
+    }
 
     const auto preserveKey = [&j, widget](const char* property) {
         const std::string keyProperty = std::string(property) + "Key";
@@ -1226,40 +1230,17 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
     // layouts go through LayoutLoader; without this, Slider stays on the
     // default [0,1] / 0.5 and panel knobs cannot leave that range.
     if (Slider* sl = dynamic_cast<Slider*>(widget)) {
-        const bool hasMin = j.contains("min");
-        const bool hasMax = j.contains("max");
-        if (hasMin && hasMax) {
-            sl->setValueRange(j["min"].get<float>(), j["max"].get<float>());
-        } else {
-            // Expand max before min so setMin is not clamped to old max.
-            if (hasMax) {
-                sl->setMax(j["max"].get<float>());
-            }
-            if (hasMin) {
-                sl->setMin(j["min"].get<float>());
-            }
-        }
-        if (j.contains("value")) {
-            sl->setValue(j["value"].get<float>());
-        }
+        widgetFields::readValueRange(j, *sl);
     }
 
     if (ProgressBar* pb = dynamic_cast<ProgressBar*>(widget)) {
-        const bool hasMin = j.contains("min");
-        const bool hasMax = j.contains("max");
-        if (hasMin && hasMax) {
-            pb->setValueRange(j["min"].get<float>(), j["max"].get<float>());
-        } else {
-            if (hasMax) {
-                pb->setMax(j["max"].get<float>());
-            }
-            if (hasMin) {
-                pb->setMin(j["min"].get<float>());
-            }
-        }
-        if (j.contains("value")) {
-            pb->setValue(j["value"].get<float>());
-        }
+        widgetFields::readValueRange(j, *pb);
+    }
+    if (ScrollBar* bar = dynamic_cast<ScrollBar*>(widget)) {
+        widgetFields::readScrollBar(j, *bar);
+    }
+    if (ColorPicker* picker = dynamic_cast<ColorPicker*>(widget)) {
+        widgetFields::readColorPicker(j, *picker, utf8ToWide);
     }
 
     if (CheckBox* cb = dynamic_cast<CheckBox*>(widget)) {
