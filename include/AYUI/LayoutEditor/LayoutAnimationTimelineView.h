@@ -93,6 +93,7 @@ private:
     void updateVerticalScrollFromPointer(float pointerY);
     bool hitKeyframe(const math::FVector2& point,
                      int& trackIndex, int& keyIndex) const;
+    float keyDragTimeAt(float pointerX) const;
     void emitSeek(float worldX);
     void drawCurvePreview(IRenderBackend& renderer,
                           const math::FRectangle& bounds) const;
@@ -117,7 +118,8 @@ private:
     int _dragTrack = -1;
     int _dragKey = -1;
     float _dragLastTimeMs = 0.0f;
-    float _lastPointerX = 0.0f;
+    // Last pointer position for panning, or grab offset for a key drag.
+    float _horizontalGestureX = 0.0f;
     float _scrollThumbGrabOffset = 0.0f;
 
     SeekCallback _onSeek;

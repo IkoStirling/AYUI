@@ -1220,6 +1220,45 @@ TEST_CASE(animation_timeline_scrolls_tracks_and_updates_one_track_in_place) {
     CHECK(renderer.getDrawCalls().size() > 10u);
 }
 
+TEST_CASE(animation_timeline_preserves_key_grab_offset_and_scrubs_the_ruler) {
+    LayoutAnimationTimelineView view;
+    view.setPosition({10.0f, 20.0f});
+    view.setSize({650.0f, 150.0f});
+    view.setDurationMs(1000.0f);
+    view.setTracks({{L"target", {500.25f}}});
+    std::vector<float> updates;
+    std::vector<float> finished;
+    view.setOnKeyDragged([&](int, int key, float time, LayoutAnimationKeyDragPhase phase) {
+        if (phase == LayoutAnimationKeyDragPhase::Update) updates.push_back(time);
+        if (phase == LayoutAnimationKeyDragPhase::End) finished.push_back(time);
+        return key;
+    });
+    const auto key = view.keyframeBounds(0, 0);
+    const FVector2 grab{(key.minX + key.maxX) * 0.5f + 4.0f,
+                        (key.minY + key.maxY) * 0.5f};
+    CHECK(view.onMouseButtonDown(UIMouseEvent(grab, 0)));
+    CHECK(view.onMouseMove(UIMouseEvent(grab, 0)));
+    CHECK(view.onMouseButtonUp(UIMouseEvent(grab, 0)));
+    CHECK(updates.empty());
+    CHECK((finished == std::vector<float>{500.25f}));
+
+    CHECK(view.onMouseButtonDown(UIMouseEvent(grab, 0)));
+    const auto moved = grab + FVector2(50.0f, 0.0f);
+    CHECK(view.onMouseMove(UIMouseEvent(moved, 0)));
+    CHECK(view.onMouseButtonUp(UIMouseEvent(moved, 0)));
+    CHECK((updates == std::vector<float>{600.0f}));
+
+    std::vector<float> seeks;
+    view.setOnSeek([&](float time) { seeks.push_back(time); });
+    const auto plot = view.plotBounds();
+    const FVector2 ruler{plot.minX + (plot.maxX - plot.minX) * 0.25f, plot.minY - 10.0f};
+    CHECK(view.onMouseButtonDown(UIMouseEvent(ruler, 0)));
+    CHECK(view.onMouseButtonUp(UIMouseEvent(ruler, 0)));
+    CHECK(seeks.size() == 2u);
+    CHECK_FLOAT_EQ(view.currentTimeMs(), 250.0f, 0.001f);
+    CHECK(!view.onMouseButtonDown(UIMouseEvent({plot.minX - 5.0f, ruler.y}, 0)));
+}
+
 TEST_CASE(animation_keyframe_selection_preserves_redo_history) {
     MockRenderer renderer;
     UIManager ui;

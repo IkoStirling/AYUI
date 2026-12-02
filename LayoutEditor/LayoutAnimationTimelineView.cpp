@@ -293,6 +293,12 @@ void LayoutAnimationTimelineView::emitSeek(float worldX) {
     if (_onSeek) _onSeek(time);
 }
 
+float LayoutAnimationTimelineView::keyDragTimeAt(float pointerX) const {
+    const float time = timeAtWorldX(pointerX - _horizontalGestureX);
+    return std::fabs(time - _dragLastTimeMs) < 0.001f
+        ? _dragLastTimeMs : std::round(time);
+}
+
 bool LayoutAnimationTimelineView::onMouseButtonDown(
     const UIMouseEvent& event) {
     if (!getWorldBounds().contains(event.mousePos)) return false;
@@ -310,16 +316,20 @@ bool LayoutAnimationTimelineView::onMouseButtonDown(
         return true;
     }
     if (event.mouseButton == 2) {
+        if (_draggingKey) return false;
         _panning = true;
-        _lastPointerX = event.mousePos.x;
+        _horizontalGestureX = event.mousePos.x;
         return true;
     }
-    if (event.mouseButton != 0 || !plotBounds().contains(event.mousePos))
+    const auto plot = plotBounds();
+    if (event.mouseButton != 0 || _panning || plot.minX >= plot.maxX
+        || event.mousePos.x < plot.minX || event.mousePos.x > plot.maxX) {
         return false;
+    }
 
     int track = -1;
     int key = -1;
-    if (hitKeyframe(event.mousePos, track, key)) {
+    if (plot.contains(event.mousePos) && hitKeyframe(event.mousePos, track, key)) {
         setSelection(track, key);
         if (_onSelectionChanged) _onSelectionChanged(track, key);
         _draggingKey = true;
@@ -327,6 +337,7 @@ bool LayoutAnimationTimelineView::onMouseButtonDown(
         _dragKey = key;
         _dragLastTimeMs = _tracks[static_cast<size_t>(track)].keyTimesMs[
             static_cast<size_t>(key)];
+        _horizontalGestureX = event.mousePos.x - worldXForTime(_dragLastTimeMs);
         if (_onKeyDragged) {
             const int updated = _onKeyDragged(
                 track, key, _dragLastTimeMs,
@@ -349,15 +360,15 @@ bool LayoutAnimationTimelineView::onMouseMove(const UIMouseEvent& event) {
     if (_panning) {
         const math::FRectangle plot = plotBounds();
         const float width = std::max(1.0f, plot.maxX - plot.minX);
-        const float deltaMs = (event.mousePos.x - _lastPointerX) /
+        const float deltaMs = (event.mousePos.x - _horizontalGestureX) /
             width * visibleDurationMs();
         _viewStartMs = clampViewStart(_viewStartMs - deltaMs);
-        _lastPointerX = event.mousePos.x;
+        _horizontalGestureX = event.mousePos.x;
         markDirty();
         return true;
     }
     if (_draggingKey) {
-        const float time = std::round(timeAtWorldX(event.mousePos.x));
+        const float time = keyDragTimeAt(event.mousePos.x);
         if (_onKeyDragged && std::fabs(time - _dragLastTimeMs) >= 0.001f) {
             const int updated = _onKeyDragged(
                 _dragTrack, _dragKey, time,
@@ -388,7 +399,7 @@ bool LayoutAnimationTimelineView::onMouseButtonUp(
     }
     if (_draggingKey) {
         _draggingKey = false;
-        const float finalTime = std::round(timeAtWorldX(event.mousePos.x));
+        const float finalTime = keyDragTimeAt(event.mousePos.x);
         if (_onKeyDragged) {
             if (std::fabs(finalTime - _dragLastTimeMs) >= 0.001f) {
                 const int updated = _onKeyDragged(
