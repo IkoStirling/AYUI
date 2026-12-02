@@ -132,6 +132,9 @@ void ListView::setItems(const std::vector<std::wstring>& items) {
     if (_anchorIndex >= static_cast<int>(_items.size())) {
         _anchorIndex = _selectedIndex;
     }
+    if (_rangeEndIndex >= static_cast<int>(_items.size())) {
+        _rangeEndIndex = _selectedIndex;
+    }
     // G2 — rebuild the pool. setItems is the only path that may grow
     // the pool; scroll/remap paths don't touch allocation.
     rebuildRows();
@@ -379,7 +382,7 @@ void ListView::setAnchorIndex(int idx) {
     _anchorIndex = idx;
     // Range end follows anchor on plain clicks so Shift+arrow knows
     // where the range starts when extending.
-    if (idx >= 0) _rangeEndIndex = idx;
+    _rangeEndIndex = idx;
 }
 
 int ListView::getSelectedIndex() const {
@@ -508,11 +511,7 @@ math::FVector2 ListView::getViewportSize() const {
 }
 
 void ListView::performLayout() {
-    const float barW = ScrollBar::kDefaultBarWidth;
-    if (_vbar != nullptr) {
-        _vbar->setPosition(math::FVector2(getWidth() - barW, 0.0f));
-        _vbar->setSize(math::FVector2(barW, getHeight()));
-    }
+    layoutChildren();
     // Only rebuild the row pool when its size must change. Rebuilding
     // every layout deletes Row widgets; if UIManager::_hoverWidget still
     // points at a pool row (common after a click that also invalidates
@@ -523,7 +522,6 @@ void ListView::performLayout() {
     } else {
         rebindPoolRows();
     }
-    layoutChildren();
 }
 
 void ListView::layoutChildren() {
@@ -540,15 +538,19 @@ void ListView::layoutChildren() {
     // Update content size and sync bar. When vbar is hidden, row width
     // is the full list width; otherwise we reserve `barW` on the right.
     const float rowStripW = std::max(0.0f, getWidth() - (needsVbar ? barW : 0.0f));
-    _contentSize = math::FVector2(
-        rowStripW,
-        _items.size() * _itemHeight);
-    // Mirror into _scrollState so its getMaxScrollOffset(vp) returns a
-    // non-zero maxY when items overflow the viewport. Without this,
-    // setScrollOffset clamps every positive y to 0 (silent bug carried
-    // over from pre-G1; v1's per-row position loop didn't use
-    // getMaxScrollOffset, so the bug never bit).
+    updateContentSize(rowStripW);
+}
+
+void ListView::updateContentSize(float rowWidth) {
+    _contentSize = {rowWidth, _items.size() * _itemHeight};
     _scrollState.setContentSize(_contentSize);
+    const auto offset = _scrollState.getScrollOffset();
+    const auto clamped = ScrollableWidget::clampScrollOffset(
+        offset, getViewportSize(), _contentSize);
+    if (offset.x != clamped.x || offset.y != clamped.y) {
+        _scrollState.clearMomentum();
+        _scrollState.setScrollOffset(clamped);
+    }
     syncBarToOffset();
 }
 
@@ -579,20 +581,16 @@ void ListView::rebuildRows() {
     }
     _rowPool.clear();
 
+    const float barW = ScrollBar::kDefaultBarWidth;
+    const float rowW = std::max(0.0f, getWidth() - (needsVerticalScrollBar() ? barW : 0.0f));
+    updateContentSize(rowW);
     const int poolSize = computePoolSize();
     if (poolSize <= 0) {
         // Empty items — keep _firstVisibleIndex at 0 so rebindPoolRows
         // is well-defined next time items arrive.
         _firstVisibleIndex = 0;
-        _contentSize = math::FVector2(getWidth(), 0.0f);
-        _scrollState.setContentSize(_contentSize);
-        syncBarToOffset();
         return;
     }
-
-    const float barW = ScrollBar::kDefaultBarWidth;
-    const bool needsVbar = needsVerticalScrollBar();
-    const float rowW = std::max(0.0f, getWidth() - (needsVbar ? barW : 0.0f));
 
     _rowPool.reserve(static_cast<size_t>(poolSize));
     for (int i = 0; i < poolSize; ++i) {
@@ -605,9 +603,6 @@ void ListView::rebuildRows() {
         _rowPool.push_back(row);
     }
 
-    _contentSize = math::FVector2(rowW, _items.size() * _itemHeight);
-    _scrollState.setContentSize(_contentSize);
-    syncBarToOffset();
     // Map each pool slot to its starting logical item.
     rebindPoolRows();
 }
@@ -870,11 +865,6 @@ bool ListView::onKeyDown(int keyCode) {
         return false;
     }
 
-    // Movement keys — resolve current selection (-1 → 0 for first Down,
-    // -1 → n-1 for last Up so the user always lands somewhere).
-    const int cur = (_selectedIndex < 0) ? 0 : _selectedIndex;
-    int next = cur;
-
     // PageUp/PageDown step by ~one viewport of rows. Use a min 1 so
     // tiny lists still step.
     const math::FVector2 vp = getViewportSize();
@@ -887,6 +877,9 @@ bool ListView::onKeyDown(int keyCode) {
     const bool shift = (mods & (1u << (UIKey_Shift - UIKey_Shift))) != 0;
     const bool wantRange = shift &&
         _selectionMode == SelectionMode::Extended;
+    const int cur = wantRange && _rangeEndIndex >= 0 && _rangeEndIndex < n
+        ? _rangeEndIndex : _selectedIndex;
+    int next = cur;
 
     switch (keyCode) {
     case UIKey_Up:
@@ -905,7 +898,7 @@ bool ListView::onKeyDown(int keyCode) {
         next = std::max(0, cur - pageRows);
         break;
     case UIKey_PageDown:
-        next = std::min(n - 1, cur + pageRows);
+        next = std::min(n - 1, std::max(0, cur) + pageRows);
         break;
     default:
         return false;
@@ -914,16 +907,17 @@ bool ListView::onKeyDown(int keyCode) {
     if (wantRange) {
         // Extend range from anchorIndex → next.
         const int anchor = (_anchorIndex >= 0 &&
-                            _anchorIndex < n) ? _anchorIndex : cur;
+                            _anchorIndex < n) ? _anchorIndex : std::max(0, cur);
         const int lo = std::min(anchor, next);
         const int hi = std::max(anchor, next);
         std::vector<int> range(static_cast<size_t>(hi - lo + 1));
         std::iota(range.begin(), range.end(), lo);
         setSelectedIndices(range);
+        scrollToIndex(next);
         // Anchor + range end update for subsequent Shift+arrows.
         _rangeEndIndex = next;
         if (_anchorIndex < 0) {
-            _anchorIndex = cur;   // first Shift+arrow seeds anchor at cur
+            _anchorIndex = anchor;
         }
     } else {
         // Plain key OR Single mode: collapse to single-element.

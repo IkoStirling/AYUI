@@ -87,7 +87,7 @@ public:
     }
 
     // Apply a delta to _scrollOffset. Clamped. Returns true on real
-    // change. Re-syncs bar values to the new offset.
+    // change. Stops any wheel momentum and re-syncs bar values.
     bool scrollBy(const math::FVector2& delta);
 
     // PR-B3 — explicit scroll offset setter. Mirrors ListView's

@@ -317,6 +317,7 @@ protected:
 
 private:
     void ensureBarCreated();
+    void updateContentSize(float rowWidth);
     void syncBarToOffset();
     // G2 — returns the row widget currently bound to a logical item
     // index, or nullptr if that index is outside the pool window.

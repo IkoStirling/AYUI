@@ -133,6 +133,17 @@ TEST_CASE(scrollview_momentum_cleared_by_bar_drag) {
     delete sv;
 }
 
+TEST_CASE(scrollview_explicit_offset_replaces_momentum) {
+    ScrollView scroll;
+    scroll.setSize({200.0f, 100.0f});
+    scroll.setContentSize({200.0f, 500.0f});
+    CHECK(scroll.onMouseWheel(UIMouseWheelEvent({100.0f, 50.0f}, 120.0f)));
+    CHECK_FLOAT_EQ(scroll.getScrollOffset().y, 120.0f, 1e-5f);
+    scroll.setScrollOffset({0.0f, 0.0f});
+    scroll.tick(0.016f);
+    CHECK_FLOAT_EQ(scroll.getScrollOffset().y, 0.0f, 1e-5f);
+}
+
 TEST_CASE(scrollview_runtime_bar_enable_flags_control_visibility) {
     ScrollView sv;
     sv.setSize(FVector2(200.0f, 100.0f));

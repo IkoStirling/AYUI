@@ -325,6 +325,7 @@ void ScrollView::syncBarsToOffset() {
 // further down in this file — see the second occurrence below.
 
 bool ScrollView::scrollBy(const math::FVector2& delta) {
+    _scrollState.clearMomentum();
     const bool changed = _scrollState.scrollBy(delta, getViewportSize());
     if (changed) {
         syncContentPosition();

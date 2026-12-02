@@ -111,9 +111,14 @@ bool TabControl::moveTab(int fromIndex, int toIndex) {
     }
 
     if (_tabStrip != nullptr) {
+        // The strip auto-selects its first new item. Keep the body mounted
+        // until the final order and index are available.
+        _tabStrip->setOnSelectionChanged(nullptr);
         _tabStrip->clearTabs();
         for (const TabEntry& tab : _tabs) _tabStrip->addTab(tab.label);
         _tabStrip->setSelectedIndex(_selectedIndex);
+        _tabStrip->setOnSelectionChanged(
+            [this](int idx) { handleStripSelectionChanged(idx); });
     }
     remountBodyContent(_selectedIndex);
     markBoundsDirty();

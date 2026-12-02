@@ -154,6 +154,33 @@ TEST_CASE(tabcontrol_remove_tab_repairs_selection) {
     CHECK(tc.getBodyPanel()->getChildren().empty());
 }
 
+TEST_CASE(tabcontrol_moving_selected_or_nearby_tabs_preserves_the_active_page) {
+    TextLabel a;
+    TextLabel b;
+    TextLabel c;
+    TabControl tabs;
+    tabs.addTab(L"A", &a);
+    tabs.addTab(L"B", &b);
+    tabs.addTab(L"C", &c);
+    tabs.setSelectedIndex(2);
+    std::vector<int> selections;
+    tabs.setOnSelectionChanged([&](int index) { selections.push_back(index); });
+
+    CHECK(tabs.moveTab(2, 1));
+    CHECK(tabs.getSelectedIndex() == 1);
+    CHECK(c.getParent() == tabs.getBodyPanel());
+    CHECK(a.getParent() == nullptr);
+    CHECK(tabs.moveTab(0, 2));
+    CHECK(tabs.getSelectedIndex() == 0);
+    CHECK(c.getParent() == tabs.getBodyPanel());
+    CHECK(selections.empty());
+
+    tabs.getTabStrip()->setSelectedIndex(2);
+    CHECK(a.getParent() == tabs.getBodyPanel());
+    const std::vector<int> expected{2};
+    CHECK(selections == expected);
+}
+
 // C-9: clearTabs resets everything.
 TEST_CASE(tabcontrol_clear_tabs) {
     TabControl tc;

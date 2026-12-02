@@ -584,6 +584,44 @@ TEST_CASE(listview_multi_select_keyboard_shift_arrow_extends_range) {
     ui.shutdown();
 }
 
+TEST_CASE(listview_keyboard_moves_from_real_range_end_and_first_arrow) {
+    UIManager ui;
+    ui.initialize(nullptr);
+    ListView list;
+    list.setItems({L"a", L"b", L"c", L"d", L"e"});
+    CHECK(list.onKeyDown(UIKey_Down));
+    CHECK(list.getSelectedIndex() == 0);
+
+    list.setSelectionMode(ListView::SelectionMode::Extended);
+    list.setSelectedIndex(3);
+    list.setAnchorIndex(3);
+    ui.onKeyDown(UIKey_Shift);
+    CHECK(list.onKeyDown(UIKey_Up));
+    const std::vector<int> first{2, 3};
+    CHECK(list.getSelectedIndices() == first);
+    CHECK(list.onKeyDown(UIKey_Up));
+    const std::vector<int> second{1, 2, 3};
+    CHECK(list.getSelectedIndices() == second);
+    ui.onKeyUp(UIKey_Shift);
+    ui.shutdown();
+}
+
+TEST_CASE(listview_replacing_items_clamps_offset_and_rebinds_visible_rows) {
+    ListView list;
+    list.setPosition({0.0f, 0.0f});
+    list.setSize({120.0f, 90.0f});
+    list.setItems(std::vector<std::wstring>(100, L"old"));
+    list.performLayout();
+    list.setScrollOffset({0.0f, 900.0f});
+    CHECK(list.getScrollOffset().y > 0.0f);
+    list.setItems({L"one", L"two"});
+    list.performLayout();
+    CHECK_FLOAT_EQ(list.getScrollOffset().y, 0.0f, 1e-5f);
+    CHECK(list.getRowPoolLogicalIndex(0) == 0);
+    auto* hit = list.hitTest({10.0f, 10.0f});
+    CHECK(hit != nullptr && hit != &list);
+}
+
 // G1.10: Ctrl+A selects all (Extended mode); ignored in Single mode.
 TEST_CASE(listview_multi_select_ctrl_a_selects_all) {
     UIManager ui;
