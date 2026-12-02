@@ -23,32 +23,34 @@ namespace {
 class Win32Clipboard : public IClipboard {
 public:
     bool setText(const std::wstring& text) override {
-        if (!::OpenClipboard(nullptr)) return false;
-        ::EmptyClipboard();
         const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
         HGLOBAL mem = ::GlobalAlloc(GMEM_MOVEABLE, bytes);
-        if (mem == nullptr) {
-            ::CloseClipboard();
-            return false;
-        }
+        if (mem == nullptr) return false;
         void* locked = ::GlobalLock(mem);
         if (locked == nullptr) {
             ::GlobalFree(mem);
-            ::CloseClipboard();
             return false;
         }
         std::memcpy(locked, text.c_str(), bytes);
         ::GlobalUnlock(mem);
-        // SetClipboardData takes ownership of `mem` on success. On
-        // failure we must free it ourselves (Windows re-uses the
-        // standard error code we just hit above).
-        if (::SetClipboardData(CF_UNICODETEXT, mem) == nullptr) {
+
+        // EmptyClipboard assigns ownership to the window used to open it.
+        // A message-only window supplies that owner even in a headless host.
+        const HWND owner = ::CreateWindowExW(0, L"STATIC", nullptr, 0,
+            0, 0, 0, 0, HWND_MESSAGE, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+        if (owner == nullptr) {
             ::GlobalFree(mem);
-            ::CloseClipboard();
             return false;
         }
-        ::CloseClipboard();
-        return true;
+        bool written = false;
+        if (::OpenClipboard(owner)) {
+            written = ::EmptyClipboard() && ::SetClipboardData(CF_UNICODETEXT, mem) != nullptr;
+            ::CloseClipboard();
+        }
+        ::DestroyWindow(owner);
+        // The clipboard owns the memory after a successful SetClipboardData.
+        if (!written) ::GlobalFree(mem);
+        return written;
     }
 
     bool getText(std::wstring& out) override {
