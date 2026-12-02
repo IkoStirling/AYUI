@@ -1,6 +1,7 @@
 #include "AYTest.h"
 #include "AYUI/Button.h"
 #include "AYUI/TextLabel.h"
+#include "AYUI/MockRenderer.h"
 #include <iostream>
 
 using namespace ayt::ui;
@@ -54,6 +55,38 @@ TEST_CASE(textlabel_content_change) {
 
     label.setText(L"Updated");
     CHECK(label.getText() == L"Updated");
+}
+
+TEST_CASE(textlabel_applies_font_family_and_wrap_width_to_retained_text) {
+    struct TextCapture : MockRenderer {
+        std::wstring family;
+        bool wrapping = false;
+        FRectangle bounds;
+        void drawText(const FRectangle& rectangularBounds, const std::wstring& text,
+                      int fontSize, const TextStyle& style) override {
+            family = style.fontFamily;
+            wrapping = style.wrapToBounds;
+            bounds = rectangularBounds;
+            MockRenderer::drawText(rectangularBounds, text, fontSize, style);
+        }
+    } renderer;
+    TextLabel label;
+    label.setPosition({10.0f, 10.0f});
+    label.setSize({240.0f, 60.0f});
+    label.setText(L"Wrapper");
+    label.setFontFamily(L"Consolas");
+    label.setWordWrap(true);
+    label.setWrapWidth(70.0f);
+    label.render(renderer);
+    CHECK(renderer.family == L"Consolas");
+    CHECK(renderer.wrapping);
+    CHECK_FLOAT_EQ(renderer.bounds.maxX - renderer.bounds.minX, 70.0f, 1e-5f);
+
+    label.setHorizontalAlignment(TextLabel::HAlignment::Right);
+    renderer.beginFrame();
+    label.render(renderer);
+    CHECK_FLOAT_EQ(renderer.bounds.maxX, 250.0f, 1e-5f);
+    CHECK_FLOAT_EQ(renderer.bounds.minX, 180.0f, 1e-5f);
 }
 
 TEST_CASE(textlabel_no_button_inheritance) {

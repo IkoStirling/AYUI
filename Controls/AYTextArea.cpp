@@ -818,13 +818,18 @@ bool TextArea::insertText(const std::wstring& text) {
 
     if (_maxLength > 0) {
         const size_t selectedLength = replacingSelection ? getSelectedText().size() : 0u;
-        const size_t retainedLength = getText().size() - selectedLength;
+        const size_t originalLength = getText().size();
+        const size_t retainedLength = originalLength - selectedLength;
         const size_t room = retainedLength < _maxLength
             ? _maxLength - retainedLength : 0u;
         if (normalized.size() > room) {
             normalized.resize(floorGraphemeBoundary(normalized, room));
         }
-        if (normalized.empty() && !replacingSelection) return false;
+        // A lowered limit may leave existing text over budget. Replacing a
+        // selection can still reduce it when no replacement will fit.
+        const bool reducingOverLimitText = replacingSelection
+            && originalLength > _maxLength && room == 0;
+        if (normalized.empty() && !reducingOverLimitText) return false;
     }
 
     pushUndo();

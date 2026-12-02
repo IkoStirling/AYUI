@@ -626,6 +626,24 @@ TEST_CASE(textarea_lowered_max_length_replacement_reduces_existing_text) {
     CHECK(ta.getText() == L"abcdefghij");
 }
 
+TEST_CASE(textarea_rejects_an_oversized_grapheme_without_deleting_selection) {
+    TextArea area;
+    area.setText(L"ab");
+    area.setMaxLength(2u);
+    area.setSelection(0, 0, 0, 1);
+    CHECK_FALSE(area.insertText(L"e\u0301"));
+#if defined(_WIN32)
+    CHECK_FALSE(area.insertText(L"\U0001F600"));
+#endif
+    CHECK(area.getText() == L"ab");
+    CHECK(area.getSelectedText() == L"a");
+    CHECK(area.insertText(L"c"));
+    CHECK(area.getText() == L"cb");
+    area.undo();
+    CHECK(area.getText() == L"ab");
+    CHECK(area.getSelectedText() == L"a");
+}
+
 TEST_CASE(textarea_code_gutter_draws_line_numbers_and_separator) {
     TextArea ta;
     ta.setSize(FVector2(240.0f, 120.0f));

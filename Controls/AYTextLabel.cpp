@@ -40,6 +40,7 @@ void TextLabel::onRender(IRenderBackend& renderer) {
 
     IRenderBackend::TextStyle style;
     style.color = math::FVector4(_textR, _textG, _textB, _textA);
+    style.fontFamily = _fontFamily;
     style.wrapToBounds = _wordWrap;
     switch (_hAlign) {
     case HAlignment::Center:
@@ -65,7 +66,15 @@ void TextLabel::onRender(IRenderBackend& renderer) {
         style.valign = IRenderBackend::TextStyle::VAlign::Top;
         break;
     }
-    renderer.drawText(getWorldBounds(), getText(), _fontSize, style);
+    auto textBounds = getWorldBounds();
+    const float width = textBounds.maxX - textBounds.minX;
+    if (_wordWrap && _wrapWidth > 0.0f && _wrapWidth < width) {
+        const float remaining = width - _wrapWidth;
+        if (_hAlign == HAlignment::Center) textBounds.minX += remaining * 0.5f;
+        if (_hAlign == HAlignment::Right) textBounds.minX += remaining;
+        textBounds.maxX = textBounds.minX + _wrapWidth;
+    }
+    renderer.drawText(textBounds, getText(), _fontSize, style);
 }
 
 } // namespace ayt::ui
