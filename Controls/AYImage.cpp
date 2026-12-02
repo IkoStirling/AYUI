@@ -54,9 +54,9 @@ void Image::releaseCurrent() {
 
 void Image::setTexture(const std::string& textureName) {
     if (textureName.empty()) {
-        // Treat empty-string as "clear" so callers don't have to
-        // special-case it. Mirrors the prior void* null pattern.
+        if (_tex.name.empty() && _tex.handle == nullptr) return;
         releaseCurrent();
+        markDirty();
         return;
     }
     if (_tex.name == textureName) {

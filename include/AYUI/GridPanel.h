@@ -64,7 +64,7 @@ public:
     const RowDef& getRowDef(int row) const;
     const ColDef& getColumnDef(int col) const;
 
-    // Cell management.
+    /// Replace a cell and detach its previous widget. A null widget clears the cell.
     void setCell(int row, int col, Widget* widget,
                  int rowSpan = 1, int colSpan = 1,
                  HAlign hAlign = HAlign::Fill,

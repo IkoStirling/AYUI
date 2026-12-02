@@ -97,39 +97,25 @@ void GridPanel::setCell(int row, int col, Widget* widget,
     int rows = static_cast<int>(_rowDefs.size());
     int cols = static_cast<int>(_colDefs.size());
     if (row >= rows || col >= cols) return;
-    if (rowSpan < 1) rowSpan = 1;
-    if (colSpan < 1) colSpan = 1;
-    if (row + rowSpan > rows) rowSpan = rows - row;
-    if (col + colSpan > cols) colSpan = cols - col;
-
-    // If the widget is already attached to another cell of this GridPanel,
-    // clear that cell first so we don't have a dangling pointer in the
-    // old slot (CompoundWidget won't delete the child either way; the
-    // old slot would still claim ownership and confuse downstream).
-    if (widget != nullptr) {
-        for (auto& c : _cells) {
-            if (c.widget == widget) {
-                c = CellInfo{};
-            }
-        }
-    }
-
-    // Reparent: if widget had a different parent, detach + attach.
-    if (widget != nullptr && widget->getParent() != this) {
-        if (widget->getParent() != nullptr) {
-            widget->getParent()->removeChild(widget);
-        }
-        addChild(widget);
-    } else if (widget == nullptr) {
-        // clearCell path — drop widget from this cell, but leave parentage
-        // alone (CompoundWidget won't delete the child either way; the
-        // widget becomes orphaned at CompoundWidget level).
-        CellInfo& info = _cells[row * cols + col];
-        info = CellInfo{};
+    if (widget == nullptr) {
+        clearCell(row, col);
         return;
+    }
+    rowSpan = std::clamp(rowSpan, 1, rows - row);
+    colSpan = std::clamp(colSpan, 1, cols - col);
+
+    // Move a child already in this grid without detaching and reattaching it.
+    for (auto& cell : _cells) {
+        if (cell.widget == widget) cell = CellInfo{};
     }
 
     CellInfo& info = _cells[row * cols + col];
+    if (info.widget != nullptr && info.widget->getParent() == this) {
+        removeChild(info.widget);
+    }
+    if (widget->getParent() != this) {
+        addChild(widget);
+    }
     info.widget = widget;
     info.rowSpan = rowSpan;
     info.colSpan = colSpan;

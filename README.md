@@ -84,6 +84,8 @@ AYUI、AYRenderer、AYEditor、Gallery、独立 Designer 和 Editor Shell 已在
 frame-local 数据，bgfx 也仍然每帧收到完整可见 UI。
 
 子控件不进入父控件的 display-list，各自独立失效和 replay；父级 clip/opacity 在 replay 时应用。
+清空 `Image` 的命名纹理会使其下一帧绘制后备色；修改 `ProgressBar` 的值或范围会重算填充宽度。
+`GridPanel::setCell` 替换或清空格时会解除旧控件的父子关系，调用者可继续使用已解除的控件。
 path 以创建操作和绘制时快照保留，replay 时创建短生命周期后端路径，不缓存后端句柄。使用粒子、
 后端资源创建/释放或 RenderTarget pass 等不能安全跨帧保留的操作时，Recorder 会自动放弃候选缓存并沿用旧即时路径。自定义控件也可显式调用
 `setDisplayListPolicy(DisplayListPolicy::Immediate)` 作为诊断或兼容兜底。

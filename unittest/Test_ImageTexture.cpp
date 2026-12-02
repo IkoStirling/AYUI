@@ -309,6 +309,29 @@ TEST_CASE(image_late_registration_rebuilds_retained_texture_command) {
     CHECK(image.getTexture().handle == late);
 }
 
+TEST_CASE(image_clear_named_texture_replaces_retained_command) {
+    resetG10State();
+    auto* const texture = reinterpret_cast<void*>(0x11112222ull);
+    TextureRegistry::get().registerExternal("clear_icon", texture, 32, 32, TextureFormat::RGBA8);
+    Image image;
+    image.setTexture(std::string("clear_icon"));
+    image.setSize(FVector2(32.0f, 32.0f));
+    MockRenderer renderer;
+    image.render(renderer);
+    CHECK(image.hasTexture());
+    CHECK(renderer.getDrawCalls().size() == 1u);
+    if (!renderer.getDrawCalls().empty())
+        CHECK(renderer.getDrawCalls().front().texture == texture);
+
+    image.setTexture(std::string{});
+    renderer.beginFrame();
+    image.render(renderer);
+    CHECK_FALSE(image.hasTexture());
+    CHECK(renderer.getDrawCalls().size() == 1u);
+    if (!renderer.getDrawCalls().empty())
+        CHECK(renderer.getDrawCalls().front().texture == nullptr);
+}
+
 TEST_CASE(image_hot_reload_releases_old_and_submits_new_generation) {
     resetG10State();
     TextureRegistry& registry = TextureRegistry::get();

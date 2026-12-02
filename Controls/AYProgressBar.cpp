@@ -20,6 +20,7 @@ void ProgressBar::setMin(float v) {
         return;
     }
     _min = v;
+    markDirty();
     setValue(_value);
 }
 
@@ -31,6 +32,7 @@ void ProgressBar::setMax(float v) {
         return;
     }
     _max = v;
+    markDirty();
     setValue(_value);
 }
 
@@ -38,13 +40,11 @@ void ProgressBar::setValueRange(float minVal, float maxVal) {
     if (maxVal < minVal + kMinMaxEpsilon) {
         maxVal = minVal + kMinMaxEpsilon;
     }
+    if (_min == minVal && _max == maxVal) return;
     _min = minVal;
     _max = maxVal;
-    if (_value < _min) {
-        setValue(_min);
-    } else if (_value > _max) {
-        setValue(_max);
-    }
+    markDirty();
+    setValue(_value);
 }
 
 void ProgressBar::setValue(float v) {
@@ -53,6 +53,7 @@ void ProgressBar::setValue(float v) {
         return;
     }
     _value = clamped;
+    markDirty();
     if (_onValueChanged) {
         _onValueChanged(_value);
     }

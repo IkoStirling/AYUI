@@ -111,6 +111,27 @@ TEST_CASE(gridpanel_clear_cell) {
     destroyWidgetTree(p);
 }
 
+TEST_CASE(gridpanel_replacement_detaches_previous_cell_widget) {
+    Panel oldWidget;
+    Panel newWidget;
+    GridPanel grid;
+    grid.setRowCount(1);
+    grid.setColumnCount(2);
+    grid.setCell(0, 0, &oldWidget);
+    grid.setCell(0, 1, &newWidget);
+    grid.setCell(0, 0, &newWidget);
+
+    CHECK(oldWidget.getParent() == nullptr);
+    CHECK(grid.getCell(0, 0) == &newWidget);
+    CHECK(grid.getCell(0, 1) == nullptr);
+    CHECK(grid.getChildren().size() == 1u);
+
+    grid.setCell(0, 0, nullptr);
+    CHECK(grid.getCell(0, 0) == nullptr);
+    CHECK(newWidget.getParent() == nullptr);
+    CHECK(grid.getChildren().empty());
+}
+
 // C-8: layout — 2×2 stretch grid, all 4 cells filled.
 TEST_CASE(gridpanel_layout_2x2_stretch) {
     GridPanel gp;

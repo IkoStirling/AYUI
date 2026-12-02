@@ -140,6 +140,31 @@ TEST_CASE(progressbar_render_emits_accent_fill) {
     CHECK(foundAccent);
 }
 
+TEST_CASE(progressbar_value_and_range_rebuild_retained_fill) {
+    ProgressBar progress;
+    progress.setSize(FVector2(200.0f, 16.0f));
+    MockRenderer renderer;
+    const auto renderFillWidth = [&]() {
+        renderer.beginFrame();
+        progress.render(renderer);
+        for (const auto& call : renderer.getDrawCalls()) {
+            if (call.type == MockRenderer::DrawCall::Rect
+                && fabsf(call.color.x - 0.18f) < 1e-4f
+                && fabsf(call.color.y - 0.45f) < 1e-4f
+                && fabsf(call.color.z - 0.78f) < 1e-4f)
+                return call.bounds.maxX - call.bounds.minX;
+        }
+        return -1.0f;
+    };
+    CHECK_FLOAT_EQ(renderFillWidth(), 100.0f, 1e-5f);
+    progress.setValue(0.25f);
+    CHECK_FLOAT_EQ(renderFillWidth(), 50.0f, 1e-5f);
+    progress.setMax(0.5f);
+    CHECK_FLOAT_EQ(renderFillWidth(), 100.0f, 1e-5f);
+    progress.setValueRange(0.0f, 1.0f);
+    CHECK_FLOAT_EQ(renderFillWidth(), 50.0f, 1e-5f);
+}
+
 // C-7: factory + serializer round-trip.
 TEST_CASE(progressbar_factory_and_serializer_round_trip) {
     WidgetFactory& factory = WidgetFactory::get();
