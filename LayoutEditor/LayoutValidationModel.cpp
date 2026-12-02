@@ -11,6 +11,7 @@
 #include "AYUI/RadioButton.h"
 #include "AYUI/Style.h"
 #include "AYUI/UIAnimation.h"
+#include "AYUI/UnicodeText.h"
 #include "AYUI/Widget.h"
 
 #include <algorithm>
@@ -294,9 +295,8 @@ void LayoutValidationModel::run(
             const auto targetIt = widgetsById.find(track.targetId);
             Widget* target = targetIt != widgetsById.end()
                 ? targetIt->second : nullptr;
-            const std::wstring clipName(clip.name.begin(), clip.name.end());
-            const std::wstring targetName(
-                track.targetId.begin(), track.targetId.end());
+            const std::wstring clipName = decodeUtf8Text(clip.name);
+            const std::wstring targetName = decodeUtf8Text(track.targetId);
             if (target == nullptr) {
                 add(LayoutDiagnosticSeverity::Error,
                     LayoutDiagnosticCode::AnimationTargetMissing, nullptr,

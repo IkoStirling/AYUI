@@ -1033,7 +1033,7 @@ TEST_CASE(validation_reports_animation_target_key_and_layout_conflicts) {
     anchored.setAnchorLayoutPreservingRect({0.5f, 0.5f}, {0.5f, 0.5f});
 
     UIAnimationLibrary animations;
-    const int clip = animations.addClip("Motion");
+    const int clip = animations.addClip("\xe5\x8a\xa8\xe7\x94\xbb");
     const int single = animations.addTrack(
         clip, "anchored", UIAnimationProperty::Position);
     UIAnimationKeyframe key;
@@ -1050,12 +1050,15 @@ TEST_CASE(validation_reports_animation_target_key_and_layout_conflicts) {
     size_t singleKey = 0;
     size_t layoutConflict = 0;
     for (const LayoutDiagnostic& diagnostic : validation.diagnostics()) {
-        if (diagnostic.code == LayoutDiagnosticCode::AnimationTargetMissing)
+        if (diagnostic.code == LayoutDiagnosticCode::AnimationTargetMissing) {
             ++missing;
-        else if (diagnostic.code == LayoutDiagnosticCode::AnimationTrackSingleKey)
+            CHECK(diagnostic.message == L"Animation \u52a8\u753b targets missing Widget: missing");
+        } else if (diagnostic.code == LayoutDiagnosticCode::AnimationTrackSingleKey) {
             ++singleKey;
-        else if (diagnostic.code == LayoutDiagnosticCode::AnimationLayoutConflict)
+            CHECK(diagnostic.message.find(L"\u52a8\u753b") != std::wstring::npos);
+        } else if (diagnostic.code == LayoutDiagnosticCode::AnimationLayoutConflict) {
             ++layoutConflict;
+        }
     }
     CHECK(missing == 1u);
     CHECK(singleKey == 1u);
