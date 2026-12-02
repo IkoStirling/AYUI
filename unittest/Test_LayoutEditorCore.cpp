@@ -22,6 +22,10 @@
 #include "AYUI/LayoutEditor/WidgetAuthoringRegistry.h"
 #include "AYUI/LayoutLoader.h"
 #include "AYUI/ListView.h"
+#include "AYUI/Menu.h"
+#include "AYUI/MenuBar.h"
+#include "AYUI/MenuItem.h"
+#include "AYUI/ModalDialog.h"
 #include "AYUI/MockRenderer.h"
 #include "AYUI/Image.h"
 #include "AYUI/Panel.h"
@@ -124,6 +128,85 @@ TEST_CASE(layout_session_uses_shared_history_for_structural_edits) {
     CHECK(session.canUndo());
     CHECK_FALSE(session.canRedo());
     CHECK(session.isDirty());
+    session.detach();
+    ui.shutdown();
+}
+
+TEST_CASE(opening_a_layout_from_the_menu_confirms_unsaved_edits) {
+    ayt::test::ScratchDirectory scratch("layout-open-dirty");
+    const auto first = scratch.path() / "first.ui.json";
+    const auto second = scratch.path() / "second.ui.json";
+    std::ofstream(first) << R"({"type":"Panel","id":"First","size":{"w":400,"h":300}})";
+    std::ofstream(second) << R"({"type":"Panel","id":"Second","size":{"w":400,"h":300}})";
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(1360.0f, 820.0f);
+    const auto chrome = std::filesystem::path(AYUI_SOURCE_DIR)
+        / "../../EngineAssets/AYUI/ui/layout_editor.ui.json";
+    const bool loaded = ui.loadLayout(chrome.lexically_normal().string());
+    CHECK(loaded);
+    if (!loaded) return;
+
+    LayoutEditorSession session;
+    const bool opened = session.attach(ui, ui.root()) && session.open(first.string());
+    CHECK(opened);
+    if (!opened) return;
+    auto* bar = dynamic_cast<MenuBar*>(ui.findById("designer_menubar"));
+    CHECK(bar != nullptr && bar->getMenu(0) != nullptr);
+    if (!bar || !bar->getMenu(0)) return;
+    auto* openItem = bar->getMenu(0)->getItem(0);
+    CHECK(openItem != nullptr);
+    if (!openItem) return;
+
+    session.addWidget("Button");
+    int pickerCalls = 0;
+    session.setOpenPathPicker([&] {
+        return ++pickerCalls == 1 ? std::string{} : second.string();
+    });
+    const auto requestOpen = [&]() -> ModalDialog* {
+        openItem->handleClick();
+        session.pumpDeferred();
+        for (Widget* widget : ui.getOverlayRoot()->getChildren()) {
+            if (widget->getId() == "designer_unsaved_open")
+                return dynamic_cast<ModalDialog*>(widget);
+        }
+        return nullptr;
+    };
+    const auto checkEdits = [&] {
+        CHECK(session.documentRoot()->getId() == "First");
+        CHECK(session.isDirty());
+        CHECK(session.canUndo());
+    };
+
+    auto* dialog = requestOpen();
+    CHECK(dialog != nullptr && dialog->isOpen());
+    CHECK_INT_EQ(pickerCalls, 0);
+    if (!dialog) return;
+    dialog->rejectDialog();
+    session.pumpDeferred();
+    CHECK_INT_EQ(pickerCalls, 0);
+    checkEdits();
+
+    dialog = requestOpen();
+    CHECK(dialog != nullptr && dialog->isOpen());
+    if (!dialog) return;
+    dialog->acceptDialog();
+    session.pumpDeferred();
+    CHECK_INT_EQ(pickerCalls, 1);
+    checkEdits();
+
+    dialog = requestOpen();
+    CHECK(dialog != nullptr && dialog->isOpen());
+    if (!dialog) return;
+    dialog->acceptDialog();
+    session.pumpDeferred();
+    CHECK_INT_EQ(pickerCalls, 2);
+    CHECK(session.documentRoot()->getId() == "Second");
+    CHECK_FALSE(session.isDirty());
+    CHECK_FALSE(session.canUndo());
+    CHECK(requestOpen() == nullptr);
+    CHECK_INT_EQ(pickerCalls, 3);
     session.detach();
     ui.shutdown();
 }

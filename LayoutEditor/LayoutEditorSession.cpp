@@ -664,6 +664,10 @@ Widget* LayoutEditorSession::findChromeById(const std::string& id) const {
 }
 
 void LayoutEditorSession::detach() {
+    if (_openConfirmation) {
+        auto active = UIManager::pushActive(_ui);
+        _openConfirmation.reset();
+    }
     if (_animationTimelineView != nullptr) {
         _animationTimelineView->clearCallbacks();
     }
@@ -859,6 +863,26 @@ void LayoutEditorSession::retranslateChrome()
     _ui->layout();
 }
 
+void LayoutEditorSession::confirmUnsavedOpen() {
+    auto active = UIManager::pushActive(_ui);
+    if (!_openConfirmation) {
+        _openConfirmation = std::make_unique<ModalDialog>();
+        _openConfirmation->setId("designer_unsaved_open");
+        auto* message = new TextLabel();
+        message->setText(localizedText("ui.editor.ui_designer.open_unsaved",
+            L"Discard unsaved changes before opening another layout?"));
+        _openConfirmation->setBodyContentOwned(message);
+        _openConfirmation->setAcceptText(localizedText(
+            "ui.editor.ui_designer.open_discard", L"Discard"));
+        _openConfirmation->setOnResult([this](int result) {
+            if (result == ModalDialog::Ok) _deferred = DeferredAction::OpenConfirmed;
+        });
+        _openConfirmation->fitAndCenterInViewport(_ui->getClientSize());
+    }
+    _ui->cancelPendingPopupClose(_openConfirmation.get());
+    _openConfirmation->openModal();
+}
+
 void LayoutEditorSession::pumpDeferred(float deltaSeconds) {
     syncCanvasViewportGeometry();
     syncAnimationTimelineGeometry();
@@ -868,6 +892,15 @@ void LayoutEditorSession::pumpDeferred(float deltaSeconds) {
     _deferred = DeferredAction::None;
     switch (action) {
     case DeferredAction::Open:
+        if (!_openPicker || !_ui || (_openConfirmation && _openConfirmation->isOpen())) break;
+        _ui->setFocus(nullptr);
+        endPropertyMutation();
+        if (isDirty()) {
+            confirmUnsavedOpen();
+            break;
+        }
+        [[fallthrough]];
+    case DeferredAction::OpenConfirmed:
         if (_openPicker) {
             const std::string path = _openPicker();
             if (!path.empty()) {
@@ -3411,6 +3444,11 @@ bool LayoutEditorSession::open(const std::string& path) {
         setStatus(utf8ToWide("Open failed: " + path));
         return false;
     }
+    if (_openConfirmation) {
+        auto active = UIManager::pushActive(_ui);
+        _openConfirmation.reset();
+    }
+    if (_deferred == DeferredAction::OpenConfirmed) _deferred = DeferredAction::None;
     _history.discardHistory(ayt::editor::EditorHistoryDiscardState::MarkClean);
     _reuseLibrary = std::move(decodedLibrary);
     _animationLibrary = std::move(decodedAnimations);

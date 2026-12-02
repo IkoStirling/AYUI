@@ -304,6 +304,8 @@ Context/Slot 仲裁、Scope 清理、类型化 Signal/Action、并行 Region Tra
 
 ## Layout Editor
 
+File > Open 在切换脏布局前询问是否丢弃修改。取消确认或取消选文件都会保留当前布局和撤销历史。
+
 独立 `AYUI_LayoutEditor` 与 AYEditor 的独立 Designer 窗口共用 `LayoutEditorSession`。Widget Library
 以可拖拽、带类型 SVG 的分类列表提供：Button/Text/RichText/Input/TextArea/CheckBox/RadioButton、
 Slider/ProgressBar/Spinner/Image，ComboBox/ListView/TileView/TreeView，TabStrip/TabControl，以及

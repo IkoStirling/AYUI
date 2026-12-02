@@ -20,6 +20,7 @@
 #include "AYUI/UIManager.h"
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -51,6 +52,7 @@ struct LayoutEditorSnapshot {
 class Button;
 class ComboBox;
 class ListView;
+class ModalDialog;
 class Panel;
 class TextInput;
 class TextLabel;
@@ -123,6 +125,7 @@ public:
     bool attach(UIManager& ui);
     bool attach(UIManager& ui, Widget* chromeRoot);
     void detach();
+    /// Processes chrome actions. File > Open prompts before replacing dirty content.
     void pumpDeferred(float deltaSeconds = 0.0f);
     // Re-resolve editor chrome after the host switches language. Authored
     // document content is intentionally excluded.
@@ -309,7 +312,7 @@ public:
 private:
     class SnapshotHistoryCommand;
     class CallbackHistoryCommand;
-    enum class DeferredAction { None, Open, Save, SaveAs };
+    enum class DeferredAction { None, Open, OpenConfirmed, Save, SaveAs };
     enum class DragMode {
         None, Move, Marquee, Pan,
         ResizeN, ResizeS, ResizeE, ResizeW,
@@ -334,6 +337,7 @@ private:
     };
 
     void wireChrome();
+    void confirmUnsavedOpen();
     Widget* findChromeById(const std::string& id) const;
     void clearDocument();
     void setDocumentRoot(Widget* root);
@@ -642,6 +646,7 @@ private:
     std::unordered_map<Widget*, InteractionState> _interactionStates;
 
     DeferredAction _deferred = DeferredAction::None;
+    std::unique_ptr<ModalDialog> _openConfirmation;
 
     ListView* _hierarchy = nullptr;
     TextInput* _hierarchySearch = nullptr;
