@@ -66,7 +66,7 @@ void ToolBar::ensureScrollWrap() {
     _scrollView->setVerticalScrollBarEnabled(false);
     _scrollView->setHorizontalScrollBarEnabled(true);
     addChild(_scrollView);   // ToolBar owns delete via ~ToolBar above
-    _contentStrip = new Widget();
+    _contentStrip = new CompoundWidget();
     _contentStrip->setSize(math::FVector2(0.0f, getHeight()));
     _scrollView->setContent(_contentStrip);
 }
@@ -79,15 +79,10 @@ class Button* ToolBar::addButton(const std::wstring& text,
     btn->setSize(math::FVector2(80.0f, kDefaultHeight - 2.0f * kPadding));
     btn->setLayoutPositionManaged(false);
     btn->setLayoutSizeManaged(false);
-    // Add as owning child of _contentStrip — _contentStrip owns delete.
-    // ToolBar::clearOwnedItems() walks _contentStrip's children and
-    // deletes them; clearItems() also calls this.
-    _contentStrip->addChild(btn);
     if (onClick) {
         btn->setOnClicked(onClick);
     }
-    _items.push_back({ItemRecord::Kind::Button, btn});
-    layoutItems();
+    addLayoutItem(btn);
     return btn;
 }
 
@@ -97,10 +92,17 @@ void ToolBar::addSeparator() {
     // palette pre-applied (vs a raw Separator which would render with
     // the neutral gray). The factory-registered type also lets hosts
     // walk the toolbar tree by widget type.
-    auto* sep = new ToolBarSeparator();
-    _contentStrip->addChild(sep);
-    _items.push_back({ItemRecord::Kind::Separator, sep});
+    addLayoutItem(new ToolBarSeparator());
+}
+
+bool ToolBar::addLayoutItem(Widget* item) {
+    const bool separator = dynamic_cast<ToolBarSeparator*>(item) != nullptr;
+    if (!separator && dynamic_cast<Button*>(item) == nullptr) return false;
+    ensureScrollWrap();
+    _contentStrip->addChild(item);
+    _items.push_back({separator ? ItemRecord::Kind::Separator : ItemRecord::Kind::Button, item});
     layoutItems();
+    return true;
 }
 
 Widget* ToolBar::getItem(size_t index) const {
@@ -126,7 +128,7 @@ void ToolBar::clearOwnedItems() {
             // consistent; then delete. ~Widget() calls detachFromParent
             // FIRST (commit 3844a95), so this is R3-safe.
             _contentStrip->removeChild(kid);
-            delete kid;
+            destroyWidgetTree(kid);
         }
     }
 }

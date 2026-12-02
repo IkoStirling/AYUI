@@ -43,6 +43,10 @@ public:
     class ScrollBar*  getHorizontalScrollBar() const;
 
 private:
+    friend class UILayoutLoader;
+    friend class WidgetSerializer;
+    bool addLayoutItem(Widget* item);
+
     struct ItemRecord {
         enum class Kind { Button, Separator };
         Kind kind;

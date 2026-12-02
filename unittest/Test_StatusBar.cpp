@@ -37,6 +37,18 @@ TEST_CASE(statusbar_update_panel_text) {
     CHECK(sb.getPanel(0)->getText() == L"Line 42");
 }
 
+TEST_CASE(statusbar_text_panels_leave_room_for_later_panels) {
+    StatusBar status;
+    status.setSize({240.0f, 22.0f});
+    auto* first = status.addPanel(L"Ready");
+    auto* second = status.addPanel(L"Project");
+    status.performLayout();
+    CHECK(first->getWidth() < 120.0f);
+    CHECK(second->getPosition().x > first->getPosition().x + first->getWidth());
+    CHECK(second->getPosition().x + second->getWidth() <= status.getWidth());
+    status.clearPanels();
+}
+
 TEST_CASE(statusbar_render) {
     StatusBar sb;
     sb.setSize(FVector2(400.0f, 22.0f));

@@ -3,6 +3,7 @@
 #include "AYUI/ToolBar.h"
 #include "AYUI/Button.h"
 #include "AYUI/MockRenderer.h"
+#include "AYUI/UIManager.h"
 #include "AYUI/WidgetFactory.h"
 #include "AYUI/WidgetSerializer.h"
 #include <iostream>
@@ -46,6 +47,27 @@ TEST_CASE(toolbar_button_callback_fires) {
         // so we just verify the addButton did its job.
         CHECK(true);
     }
+}
+
+TEST_CASE(toolbar_dispatches_click_through_the_scroll_content_tree) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(320.0f, 100.0f);
+    ToolBar toolbar;
+    toolbar.setSize({220.0f, 32.0f});
+    toolbar.setPosition({10.0f, 10.0f});
+    ui.root()->addChildExternal(&toolbar);
+    int invoked = 0;
+    auto* button = toolbar.addButton(L"Run", [&] { ++invoked; });
+    toolbar.performLayout();
+    const auto bounds = button->getWorldBounds();
+    const auto point = (bounds.getMin() + bounds.getMax()) * 0.5f;
+    CHECK(toolbar.hitTest(point) == button);
+    ui.onMouseButtonDown(point.x, point.y, 0);
+    ui.onMouseButtonUp(point.x, point.y, 0);
+    CHECK(invoked == 1);
+    ui.shutdown();
 }
 
 TEST_CASE(toolbar_render) {

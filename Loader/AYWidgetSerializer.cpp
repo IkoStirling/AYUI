@@ -903,6 +903,18 @@ Widget* WidgetSerializer::deserialize(const std::string& jsonStr) {
             }
         }
 
+        if (ToolBar* toolbar = dynamic_cast<ToolBar*>(widget)) {
+            if (j.contains("items") && j["items"].is_array()) {
+                for (const auto& itemJson : j["items"]) {
+                    if (!itemJson.is_object()) continue;
+                    const auto type = itemJson.value("type", std::string{});
+                    if (type != "Button" && type != "ToolBarSeparator") continue;
+                    Widget* item = deserialize(itemJson.dump());
+                    if (!toolbar->addLayoutItem(item)) destroyWidgetTree(item);
+                }
+            }
+        }
+
         if (StatusBar* sb = dynamic_cast<StatusBar*>(widget)) {
             if (j.contains("panels") && j["panels"].is_array()) {
                 for (const auto& pj : j["panels"]) {
@@ -1890,6 +1902,14 @@ void WidgetSerializer::serializeWidgetToJson(Widget* widget, JsonHandle h) {
     else if (ToolBar* tb = dynamic_cast<ToolBar*>(widget)) {
         j["type"] = "ToolBar";
         j["itemCount"] = static_cast<int>(tb->getItemCount());
+        j["items"] = json::array();
+        for (size_t i = 0; i < tb->getItemCount(); ++i) {
+            if (Widget* item = tb->getItem(i)) {
+                json itemJson;
+                serializeWidgetToJson(item, JsonHandle(&itemJson));
+                j["items"].push_back(std::move(itemJson));
+            }
+        }
     }
     else if (StatusBar* sb = dynamic_cast<StatusBar*>(widget)) {
         j["type"] = "StatusBar";

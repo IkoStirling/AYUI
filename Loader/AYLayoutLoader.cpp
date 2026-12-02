@@ -27,6 +27,8 @@ using nlohmann::json;
 #include "AYUI/RadioButton.h"
 #include "AYUI/InteractiveWidget.h"
 #include "AYUI/ProgressBar.h"
+#include "AYUI/StatusBar.h"
+#include "AYUI/ToolBar.h"
 #include "AYUI/Panel.h"
 #include "AYUI/RichText.h"
 #include "AYUI/Separator.h"
@@ -1430,6 +1432,30 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
             scroll->setScrollOffset(math::FVector2(
                 j["scrollOffset"].value("x", 0.0f),
                 j["scrollOffset"].value("y", 0.0f)));
+        }
+    }
+
+    if (auto* toolbar = dynamic_cast<ToolBar*>(widget);
+        toolbar && j.contains("items") && j["items"].is_array()) {
+        for (const auto& itemJson : j["items"]) {
+            if (!itemJson.is_object()) continue;
+            const auto type = itemJson.value("type", std::string{});
+            if (type != "Button" && type != "ToolBarSeparator") continue;
+            Widget* item = buildWidgetTree(JsonHandle(const_cast<json*>(&itemJson)));
+            if (!toolbar->addLayoutItem(item)) destroyWidgetTree(item);
+        }
+    }
+    if (auto* status = dynamic_cast<StatusBar*>(widget);
+        status && j.contains("panels") && j["panels"].is_array()) {
+        for (const auto& panelJson : j["panels"]) {
+            if (!panelJson.is_object()) continue;
+            if (panelJson.contains("type")) {
+                if (Widget* panel = buildWidgetTree(JsonHandle(const_cast<json*>(&panelJson)))) {
+                    status->addPanel(panel);
+                }
+            } else if (panelJson.contains("text")) {
+                status->addPanel(utf8ToWide(panelJson["text"].get<std::string>()));
+            }
         }
     }
 

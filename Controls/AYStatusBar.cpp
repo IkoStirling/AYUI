@@ -111,9 +111,7 @@ void StatusBar::performLayout() {
     float x = kPadding;
     const float y = kPadding;
     const float rowH = std::max(kRowHeight, desiredH - 2.0f * kPadding);
-    const float barW = getSize().x;
-    for (size_t i = 0; i < _panels.size(); ++i) {
-        Widget* p = _panels[i];
+    for (Widget* p : _panels) {
         if (p == nullptr) continue;
         const auto ps = p->getSize();
         float w = ps.x;
@@ -129,11 +127,6 @@ void StatusBar::performLayout() {
             }
         }
         const float h = (ps.y > 0.0f) ? ps.y : rowH;
-        if (i == _panels.size() - 1) {
-            // Stretch last panel to remaining width minus trailing pad
-            // so multi-line right-grip reserves space consistently.
-            w = std::max(w, barW - x - kPadding);
-        }
         p->setPosition(math::FVector2(x, y));
         p->setSize(math::FVector2(w, h));
         x += w + kPanelSpacing;

@@ -19,6 +19,9 @@
 #include "AYUI/ScrollView.h"
 #include "AYUI/ProgressBar.h"
 #include "AYUI/Slider.h"
+#include "AYUI/StatusBar.h"
+#include "AYUI/ToolBar.h"
+#include "AYUI/ToolBarSeparator.h"
 #include "AYUI/RadioButton.h"
 #include "AYUI/RichText.h"
 #include "AYUI/Separator.h"
@@ -184,6 +187,63 @@ TEST_CASE(layout_round_trip_reconstructs_generated_children_once) {
             destroyWidgetTree(cloned);
         }
     }
+}
+
+TEST_CASE(layout_round_trip_keeps_toolbar_items_and_status_panels) {
+    auto* bar = new ToolBar();
+    auto* button = bar->addButton(L"Run");
+    button->setId("run_button");
+    button->setStyleId("toolbar.run");
+    button->setEventBinding("onClick", "project.run");
+    bar->addSeparator();
+    const auto toolbarDoc = WidgetSerializer::serializeWidget(bar);
+    destroyWidgetTree(bar);
+
+    auto* status = new StatusBar();
+    auto* panel = status->addPanel(L"Ready");
+    panel->setId("status_ready");
+    const auto statusDoc = WidgetSerializer::serializeWidget(status);
+    destroyWidgetTree(status);
+
+    UILayoutLoader loader;
+    auto checkToolbar = [](Widget* root) {
+        auto* toolbar = dynamic_cast<ToolBar*>(root);
+        CHECK_NOT_NULL(toolbar);
+        if (!toolbar) return;
+        CHECK(toolbar->getItemCount() == 2u);
+        auto* item = dynamic_cast<Button*>(toolbar->getItem(0));
+        CHECK_NOT_NULL(item);
+        if (item) {
+            CHECK(item->getId() == "run_button");
+            CHECK(item->getText() == L"Run");
+            CHECK(item->getStyleId() == "toolbar.run");
+            const auto binding = item->getEventBindings().find("onClick");
+            CHECK(binding != item->getEventBindings().end()
+                  && binding->second == "project.run");
+        }
+        CHECK(dynamic_cast<ToolBarSeparator*>(toolbar->getItem(1)) != nullptr);
+    };
+    Widget* runtime = loader.loadFromString(toolbarDoc);
+    checkToolbar(runtime);
+    CHECK_NOT_NULL(loader.findWidgetById("run_button"));
+    destroyWidgetTree(runtime);
+    Widget* clone = WidgetSerializer::deserialize(toolbarDoc);
+    checkToolbar(clone);
+    destroyWidgetTree(clone);
+
+    runtime = loader.loadFromString(statusDoc);
+    auto* loadedStatus = dynamic_cast<StatusBar*>(runtime);
+    CHECK_NOT_NULL(loadedStatus);
+    if (loadedStatus) {
+        CHECK(loadedStatus->getPanelCount() == 1u);
+        auto* ready = loadedStatus->getPanel(0);
+        CHECK_NOT_NULL(ready);
+        if (ready) {
+            CHECK(ready->getText() == L"Ready");
+            CHECK(loader.findWidgetById("status_ready") == ready);
+        }
+    }
+    destroyWidgetTree(runtime);
 }
 
 TEST_CASE(test_layout_loader_button) {
