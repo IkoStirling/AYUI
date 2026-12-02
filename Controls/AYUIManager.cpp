@@ -73,6 +73,23 @@ UIManager::DebugSnapshot UIManager::debugSnapshot() const {
 
 namespace {
 
+uint8_t deviceModifierBit(ayt::device::KeyCode key) {
+    using ayt::device::KeyCode;
+    switch (key) {
+    case KeyCode::LeftShift:    return 1u << 0;
+    case KeyCode::RightShift:   return 1u << 1;
+    case KeyCode::LeftControl:  return 1u << 2;
+    case KeyCode::RightControl: return 1u << 3;
+    case KeyCode::LeftAlt:      return 1u << 4;
+    case KeyCode::RightAlt:     return 1u << 5;
+    default:                    return 0;
+    }
+}
+
+uint8_t deviceModifierGroup(int uiKey) {
+    return static_cast<uint8_t>(3u << (2 * (uiKey - UIKey_Shift)));
+}
+
 bool splitterDebugEnabled()
 {
     static int cached = -1;
@@ -674,6 +691,8 @@ void UIManager::shutdown() {
     _compositionOwner = nullptr;
     _composing = false;
     _textEditingFocus = false;
+    _modifiers = 0;
+    _deviceModifiers = 0;
     _loader.clearEventBindings();
     _loader.clearWidgetRegistry();
     releaseRootLayer();
@@ -2610,6 +2629,7 @@ bool UIManager::onKeyUp(int keyCode) {
     if (keyCode == UIKey_Shift || keyCode == UIKey_Control || keyCode == UIKey_Alt) {
         const uint32_t bit = 1u << (keyCode - UIKey_Shift);
         _modifiers &= ~bit;
+        _deviceModifiers &= ~deviceModifierGroup(keyCode);
         return true;
     }
     if (_focusedWidget == nullptr) return false;
@@ -2630,11 +2650,17 @@ bool UIManager::onTextInputText(const std::wstring& text) {
 }
 
 bool UIManager::onDeviceKeyDown(::ayt::device::KeyCode kc) {
+    _deviceModifiers |= deviceModifierBit(kc);
     return onKeyDown(static_cast<int>(fromDeviceKey(kc)));
 }
 
 bool UIManager::onDeviceKeyUp(::ayt::device::KeyCode kc) {
-    return onKeyUp(static_cast<int>(fromDeviceKey(kc)));
+    const int uiKey = static_cast<int>(fromDeviceKey(kc));
+    if (const uint8_t bit = deviceModifierBit(kc)) {
+        _deviceModifiers &= ~bit;
+        if ((_deviceModifiers & deviceModifierGroup(uiKey)) != 0) return true;
+    }
+    return onKeyUp(uiKey);
 }
 
 // =============================================================================

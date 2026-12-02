@@ -652,6 +652,8 @@ private:
     Widget* _compositionOwner = nullptr;
     bool    _composing = false;
     bool    _textEditingFocus = false;
+    // Two physical side bits for Shift, Control and Alt, in that order.
+    uint8_t _deviceModifiers = 0;
 
     // PR-C1 — list of attached Tooltips driven by update(dt). Non-owning;
     // the overlay root owns lifetime. Cleared on tearDownOverlayChildren /

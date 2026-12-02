@@ -790,7 +790,9 @@ bool Widget::onMouseButtonUp(const UIMouseEvent& e) {
 }
 
 void Widget::onCaptureCancelled() {
-    (void)onMouseButtonUp(UIMouseEvent(math::FVector2(0.0f, 0.0f), 0));
+    const auto bounds = getWorldBounds();
+    const float outsideX = std::nextafter(bounds.minX, -std::numeric_limits<float>::infinity());
+    (void)onMouseButtonUp(UIMouseEvent(math::FVector2(outsideX, bounds.minY), 0));
 }
 
 bool Widget::onKeyDown(int keyCode) {

@@ -7,6 +7,26 @@
 
 namespace ayt::ui {
 
+namespace {
+
+struct WindowMouseButtonRoute {
+    UIManager& ui;
+
+    bool operator()(float x, float y, int button, bool pressed) const {
+        return pressed ? ui.onMouseButtonDown(x, y, button)
+                       : ui.onMouseButtonUp(x, y, button);
+    }
+
+    bool cancel() const {
+        const bool captured = ui.isCapturing();
+        const auto active = UIManager::pushActive(&ui);
+        ui.cancelCapture();
+        return captured;
+    }
+};
+
+} // namespace
+
 ayt::device::SystemCursorShape systemCursorFromUi(UiCursorHint hint)
 {
     using ayt::device::SystemCursorShape;
@@ -37,10 +57,7 @@ DeviceInputBridge::DeviceInputBridge(UIManager& ui, Config config)
         return ui.onMouseMove(x, y);
     };
     _callbacks.onMouseLeave = [&ui]() { ui.onMouseLeave(); };
-    _callbacks.onMouseButton = [&ui](float x, float y, int button, bool pressed) {
-        return pressed ? ui.onMouseButtonDown(x, y, button)
-                       : ui.onMouseButtonUp(x, y, button);
-    };
+    _callbacks.onMouseButton = WindowMouseButtonRoute{ui};
     _callbacks.onMouseWheel = [&ui](float x, float y, float deltaY) {
         return ui.onMouseWheel(x, y, deltaY);
     };
@@ -139,8 +156,22 @@ bool DeviceInputBridge::dispatchTouchAsMouse(
         return _callbacks.onMouseMove
             ? _callbacks.onMouseMove(event.x, event.y) : false;
     }
-    if (event.touchPhase == TouchPhase::Ended
-        || event.touchPhase == TouchPhase::Cancelled) {
+    if (event.touchPhase == TouchPhase::Cancelled) {
+        _primaryTouchId = -1;
+        if (const auto* route = _callbacks.onMouseButton.target<WindowMouseButtonRoute>()) {
+            return route->cancel();
+        }
+        if (_textFocusUi != nullptr) {
+            return WindowMouseButtonRoute{*_textFocusUi}.cancel();
+        }
+        if (_callbacks.onMouseLeave) {
+            _callbacks.onMouseLeave();
+            return true;
+        }
+        return false;
+    }
+    if (event.touchPhase == TouchPhase::Ended) {
+        _primaryTouchId = -1;
         bool handled = false;
         if (_callbacks.onMouseMove) {
             handled = _callbacks.onMouseMove(event.x, event.y);
@@ -148,7 +179,6 @@ bool DeviceInputBridge::dispatchTouchAsMouse(
         if (_callbacks.onMouseButton) {
             handled = _callbacks.onMouseButton(event.x, event.y, 0, false) || handled;
         }
-        _primaryTouchId = -1;
         return handled;
     }
     return false;

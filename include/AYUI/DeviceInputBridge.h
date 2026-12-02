@@ -36,6 +36,8 @@ public:
         std::function<bool(const std::string&)> onTextCommit;
         std::function<void(ayt::device::DeviceInputEventType,
                            const std::string&, int)> onComposition;
+        // Raw touch routing receives Cancelled directly. When primary touch
+        // is synthesized as a mouse, cancellation never emits mouse-up.
         std::function<void(int64_t, float, float,
                            ayt::device::TouchPhase)> onTouch;
     };

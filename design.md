@@ -358,6 +358,8 @@ backing。Additive/Multiply/Screen 只改变 RGB blend 方程，alpha 一律独�
 
 - 鼠标命中顺序：overlay 优先，再到 root；容器的 clip 同时约束绘制与 hit-test。
 - mouse-down 可以建立 capture；mouse-up、取消、reload 和 shutdown 必须释放 capture。
+- DeviceInputBridge 收到触摸取消时结束捕获，并保留正常结束手势的点击行为。
+- 设备事件分别跟踪左右 Shift、Ctrl 和 Alt，组合修饰状态在两侧均释放时清除。
 - 键盘和文本输入发送给 focused Widget。
 - TabControl 切换或卸载活动页会释放该页内的焦点。重排时保留仍在挂接的活动页和焦点。
 - 用文件或 JSON 替换布局并清除焦点时，UIManager 结束宿主的文本编辑状态。
