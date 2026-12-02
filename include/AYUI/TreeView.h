@@ -26,6 +26,8 @@
 //   - setSelectedIndex fires _onSelectionChanged when value changes.
 //   - setTree replaces the model; selection moves to -1 (we don't try
 //     to track selected text — too lossy).
+//   - Expanding or collapsing remaps the selected visible node's row;
+//     a hidden node is deselected. Both changes notify the listener.
 //
 // Scroll: same ScrollState + ScrollBar split as ListView (D3 in plan:
 //   copy-paste, no shared helper).
@@ -72,7 +74,7 @@ public:
         _onSelectionChanged = std::move(cb);
     }
 
-    // Toggle expand state on a flat index. Calls setTree() internally.
+    // Toggle expand state on a flat index and rebuild visible rows.
     void toggleExpand(int flatIndex);
     void setOnExpandToggled(std::function<void(int, bool)> cb) {
         _onExpandToggled = std::move(cb);

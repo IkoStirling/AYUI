@@ -12,8 +12,9 @@ GridPanel::~GridPanel() {
 }
 
 namespace {
-constexpr int kDefaultRows = 0;
-constexpr int kDefaultCols = 0;
+float stretchWeight(float value) {
+    return value == 0.0f ? 1.0f : std::max(0.0f, value);
+}
 } // namespace
 
 // ----------------------------------------------------------------------------
@@ -188,10 +189,8 @@ float GridPanel::resolveColWidth(int col, float availableWidth,
         return std::max(0.0f, def.value);
     }
     float leftover = std::max(0.0f, availableWidth - fixedTotals[0]);
-    if (stretchTotalWeight <= 0.0f || def.value <= 0.0f) {
-        return 0.0f;
-    }
-    return leftover * (def.value / stretchTotalWeight);
+    return stretchTotalWeight > 0.0f
+        ? leftover * (stretchWeight(def.value) / stretchTotalWeight) : 0.0f;
 }
 
 float GridPanel::resolveRowHeight(int row, float availableHeight,
@@ -202,10 +201,8 @@ float GridPanel::resolveRowHeight(int row, float availableHeight,
         return std::max(0.0f, def.value);
     }
     float leftover = std::max(0.0f, availableHeight - fixedTotals[0]);
-    if (stretchTotalWeight <= 0.0f || def.value <= 0.0f) {
-        return 0.0f;
-    }
-    return leftover * (def.value / stretchTotalWeight);
+    return stretchTotalWeight > 0.0f
+        ? leftover * (stretchWeight(def.value) / stretchTotalWeight) : 0.0f;
 }
 
 void GridPanel::performLayout() {
@@ -224,14 +221,14 @@ void GridPanel::layoutChildren() {
     for (int c = 0; c < cols; ++c) {
         const ColDef& def = _colDefs[c];
         if (def.policy == SizePolicy::Fixed) colFixedSum += def.value;
-        else colStretchWeight += def.value;
+        else colStretchWeight += stretchWeight(def.value);
     }
     float rowFixedSum = 0.0f;
     float rowStretchWeight = 0.0f;
     for (int r = 0; r < rows; ++r) {
         const RowDef& def = _rowDefs[r];
         if (def.policy == SizePolicy::Fixed) rowFixedSum += def.value;
-        else rowStretchWeight += def.value;
+        else rowStretchWeight += stretchWeight(def.value);
     }
 
     // Available content area (padding excluded).
@@ -291,33 +288,15 @@ void GridPanel::layoutChildren() {
             float x = _padding.x + cellX;
             float y = _padding.y + cellY;
 
-            // Apply alignment.
-            float w = cellW;
-            float h = cellH;
-            switch (info.hAlign) {
-            case HAlign::Fill: break;
-            case HAlign::Left: {
-                // Keep widget's intrinsic width if it has one; otherwise
-                // shrink to a sensible minimum. v1: just fill — widget
-                // doesn't expose intrinsic size yet.
-                break;
-            }
-            case HAlign::Center: {
-                // Center inside the cell — v1 just sets full cell size;
-                // hosts using Center/Right must call setSize externally.
-                break;
-            }
-            case HAlign::Right: {
-                break;
-            }
-            }
-            switch (info.vAlign) {
-            case VAlign::Fill: break;
-            case VAlign::Top:
-            case VAlign::Middle:
-            case VAlign::Bottom:
-                break;
-            }
+            const auto childSize = info.widget->getSize();
+            const float w = info.hAlign == HAlign::Fill ? cellW : childSize.x;
+            const float h = info.vAlign == VAlign::Fill ? cellH : childSize.y;
+            const float horizontalSlack = std::max(0.0f, cellW - w);
+            const float verticalSlack = std::max(0.0f, cellH - h);
+            if (info.hAlign == HAlign::Center) x += horizontalSlack * 0.5f;
+            if (info.hAlign == HAlign::Right) x += horizontalSlack;
+            if (info.vAlign == VAlign::Middle) y += verticalSlack * 0.5f;
+            if (info.vAlign == VAlign::Bottom) y += verticalSlack;
 
             if (info.widget->isLayoutPositionManaged()) {
                 info.widget->setPosition(math::FVector2(x, y));

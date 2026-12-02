@@ -47,19 +47,14 @@ TreeView::~TreeView() {
 void TreeView::setTree(const std::vector<TreeNodeData>& nodes) {
     _source = nodes;
     flatten();
-    if (_selectedIndex >= static_cast<int>(_flatData.size())) {
-        _selectedIndex = -1;
-    }
+    const bool wasSelected = _selectedIndex >= 0;
+    _selectedIndex = -1;
     rebuildNodes();
+    if (wasSelected && _onSelectionChanged) _onSelectionChanged(-1);
 }
 
 void TreeView::clearTree() {
-    _source.clear();
-    _flatData.clear();
-    _flatToSrc.clear();
-    _flatDepths.clear();
-    _selectedIndex = -1;
-    rebuildNodes();
+    setTree({});
 }
 
 void TreeView::flatten() {
@@ -191,14 +186,20 @@ void TreeView::toggleExpand(int flatIndex) {
     if (flatIndex >= static_cast<int>(_flatToSrc.size())) return;
     const int srcIdx = _flatToSrc[flatIndex];
     if (srcIdx < 0 || srcIdx >= static_cast<int>(_source.size())) return;
-    _source[srcIdx].expanded = !_source[srcIdx].expanded;
+    const int previousSelection = _selectedIndex;
+    const int selectedSource = previousSelection >= 0 ? _flatToSrc[previousSelection] : -1;
+    const bool expanded = !_source[srcIdx].expanded;
+    _source[srcIdx].expanded = expanded;
     flatten();
-    if (_selectedIndex >= static_cast<int>(_flatData.size())) {
-        _selectedIndex = -1;
-    }
+    const auto selection = std::find(_flatToSrc.begin(), _flatToSrc.end(), selectedSource);
+    _selectedIndex = selection == _flatToSrc.end()
+        ? -1 : static_cast<int>(selection - _flatToSrc.begin());
     rebuildNodes();
+    if (_selectedIndex != previousSelection && _onSelectionChanged) {
+        _onSelectionChanged(_selectedIndex);
+    }
     if (_onExpandToggled) {
-        _onExpandToggled(flatIndex, _source[srcIdx].expanded);
+        _onExpandToggled(flatIndex, expanded);
     }
 }
 

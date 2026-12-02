@@ -109,6 +109,32 @@ TEST_CASE(treeview_selection_via_row_click) {
     CHECK(firedTo == 2);
 }
 
+TEST_CASE(treeview_selection_follows_visible_node_then_clears_on_model_replacement) {
+    TreeView tree;
+    tree.setTree(makeSampleTree());
+    std::vector<int> choices;
+    tree.setOnSelectionChanged([&](int index) { choices.push_back(index); });
+
+    tree.setSelectedIndex(3);
+    tree.toggleExpand(0);
+    CHECK(tree.getSelectedIndex() == 1);
+    CHECK(tree.getNodeData(1).label == L"root2");
+    tree.toggleExpand(0);
+    CHECK(tree.getSelectedIndex() == 3);
+
+    tree.setSelectedIndex(1);
+    tree.toggleExpand(0);
+    CHECK(tree.getSelectedIndex() == -1);
+    tree.setSelectedIndex(1);
+    tree.setTree({{L"New root"}, {L"Other root"}});
+    CHECK(tree.getSelectedIndex() == -1);
+    tree.setSelectedIndex(0);
+    tree.clearTree();
+    CHECK(tree.getSelectedIndex() == -1);
+    const std::vector<int> expected{3, 1, 3, 1, -1, 1, -1, 0, -1};
+    CHECK(choices == expected);
+}
+
 TEST_CASE(tree_node_selected_band_preserves_hierarchy_indent) {
     TreeNode node;
     node.setPosition(FVector2(10.0f, 20.0f));

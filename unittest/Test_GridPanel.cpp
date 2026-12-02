@@ -132,6 +132,51 @@ TEST_CASE(gridpanel_replacement_detaches_previous_cell_widget) {
     CHECK(grid.getChildren().empty());
 }
 
+TEST_CASE(gridpanel_preserves_non_fill_size_and_aligns_within_spanned_cell) {
+    Panel child;
+    GridPanel grid;
+    grid.setRowCount(2);
+    grid.setColumnCount(2);
+    grid.setSize(FVector2(100.0f, 70.0f));
+    grid.setPadding(0.0f, 0.0f, 0.0f, 0.0f);
+    child.setSize(FVector2(20.0f, 20.0f));
+    grid.setCell(0, 0, &child, 2, 2, GridPanel::HAlign::Right, GridPanel::VAlign::Bottom);
+    grid.performLayout();
+
+    CHECK_FLOAT_EQ(child.getPosition().x, 80.0f, 1e-5f);
+    CHECK_FLOAT_EQ(child.getPosition().y, 50.0f, 1e-5f);
+    CHECK_FLOAT_EQ(child.getSize().x, 20.0f, 1e-5f);
+    CHECK_FLOAT_EQ(child.getSize().y, 20.0f, 1e-5f);
+
+    grid.setCell(0, 0, &child, 2, 2, GridPanel::HAlign::Center, GridPanel::VAlign::Fill);
+    grid.performLayout();
+    CHECK_FLOAT_EQ(child.getPosition().x, 40.0f, 1e-5f);
+    CHECK_FLOAT_EQ(child.getPosition().y, 0.0f, 1e-5f);
+    CHECK_FLOAT_EQ(child.getSize().x, 20.0f, 1e-5f);
+    CHECK_FLOAT_EQ(child.getSize().y, 70.0f, 1e-5f);
+}
+
+TEST_CASE(gridpanel_uses_default_stretch_weight_for_zero) {
+    Panel first;
+    Panel second;
+    GridPanel grid;
+    grid.setRowCount(2);
+    grid.setColumnCount(2);
+    grid.setSize(FVector2(100.0f, 60.0f));
+    grid.setPadding(0.0f, 0.0f, 0.0f, 0.0f);
+    grid.setSpacing(0.0f, 0.0f);
+    grid.setRowDef(0, {GridPanel::SizePolicy::Stretch, 0.0f});
+    grid.setColumnDef(0, {GridPanel::SizePolicy::Stretch, 0.0f});
+    grid.setCell(0, 0, &first);
+    grid.setCell(1, 1, &second);
+    grid.performLayout();
+
+    CHECK_FLOAT_EQ(first.getWidth(), 50.0f, 1e-5f);
+    CHECK_FLOAT_EQ(first.getHeight(), 30.0f, 1e-5f);
+    CHECK_FLOAT_EQ(second.getWidth(), 50.0f, 1e-5f);
+    CHECK_FLOAT_EQ(second.getHeight(), 30.0f, 1e-5f);
+}
+
 // C-8: layout — 2×2 stretch grid, all 4 cells filled.
 TEST_CASE(gridpanel_layout_2x2_stretch) {
     GridPanel gp;

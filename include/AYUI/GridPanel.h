@@ -28,8 +28,10 @@ public:
         Stretch,  // proportional share of leftover (`value` = weight; 0 → 1)
     };
 
-    enum class HAlign { Left, Center, Right, Fill };   // Fill = stretch to cell
-    enum class VAlign { Top,  Middle, Bottom, Fill };  // Fill = stretch to cell
+    // Fill stretches the child to the cell. Other alignments keep its size
+    // along that axis and position it within the available space.
+    enum class HAlign { Left, Center, Right, Fill };
+    enum class VAlign { Top,  Middle, Bottom, Fill };
 
     struct CellInfo {
         Widget* widget = nullptr;
