@@ -1,6 +1,8 @@
 #include "AYTest.h"
 #include "AYUI/Window.h"
 #include "AYUI/MockRenderer.h"
+#include "AYUI/Panel.h"
+#include "AYUI/UIManager.h"
 #include <iostream>
 
 using namespace ayt::ui;
@@ -79,6 +81,59 @@ TEST_CASE(window_hit_test_content_area) {
     // Click on content area (below title bar)
     Widget* hit = window.hitTest(FVector2(200.0f, 200.0f));
     CHECK(hit == &window);
+}
+
+TEST_CASE(window_overflow_scrollbar_paints_and_owns_its_hit_area) {
+    struct ScrollWindow : Window {
+        ScrollBar* bar() const { return _bodyVBar; }
+    };
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(800.0f, 600.0f);
+    auto* window = new ScrollWindow();
+    window->setPosition({60.0f, 40.0f});
+    window->setSize({300.0f, 200.0f});
+    window->setResizable(true);
+    auto* body = new Panel();
+    body->setSize({0.0f, 500.0f});
+    window->addChild(body);
+    ui.root()->addChild(window);
+    ui.layout();
+
+    const auto* bar = window->bar();
+    CHECK_NOT_NULL(bar);
+    CHECK(bar->isVisible());
+    const FRectangle track = bar->getTrackRect();
+    renderer.beginFrame();
+    window->render(renderer);
+    int trackDraws = 0;
+    for (const auto& call : renderer.getDrawCalls()) {
+        const FRectangle& r = call.bounds;
+        if (r.minX == track.minX && r.maxX == track.maxX
+            && r.minY == track.minY && r.maxY == track.maxY) {
+            ++trackDraws;
+        }
+    }
+    CHECK(trackDraws == 1);
+
+    const FVector2 click{(track.minX + track.maxX) * 0.5f, track.maxY - 25.0f};
+    CHECK(window->hitTest(click) == bar);
+    CHECK(window->hitTestResizeEdge(click) == ResizeEdge::None);
+    const auto oldSize = window->getSize();
+    const float previousY = body->getPosition().y;
+    CHECK(ui.onMouseButtonDown(click.x, click.y, 0));
+    ui.onMouseButtonUp(click.x, click.y, 0);
+    CHECK(body->getPosition().y < previousY);
+    CHECK(window->getSize() == oldSize);
+
+    const auto outerEdge = FVector2(window->getWorldBounds().maxX - 1.0f, click.y);
+    CHECK(window->hitTestResizeEdge(outerEdge) == ResizeEdge::Right);
+    window->setBodyScrollEnabled(false);
+    window->performLayout();
+    CHECK(!bar->isVisible());
+    CHECK(window->hitTestResizeEdge(click) == ResizeEdge::Right);
+    ui.shutdown();
 }
 
 TEST_CASE(window_on_close_callback) {

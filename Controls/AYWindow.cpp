@@ -171,6 +171,10 @@ ResizeEdge Window::hitTestResizeEdge(const math::FVector2& worldPos) const {
     // like (0, 0) outside a (100, 100)-(500, 400) window matches the TL
     // corner band (x ≤ minX + kBand AND y ≤ minY + kBand).
     if (!bounds.contains(worldPos)) return ResizeEdge::None;
+    if (_bodyVBar != nullptr && _bodyVBar->isVisible()
+        && _bodyVBar->getWorldBounds().contains(worldPos)) {
+        return ResizeEdge::None;
+    }
 
     // PR-B1 — 4 corners checked FIRST so a click on the intersection lands
     // on the corner rather than the adjacent edge (Windows convention).
@@ -474,6 +478,9 @@ void Window::renderChildren(IRenderBackend& renderer) {
     // excluded so it stays painted after popClip — vbar is chrome,
     // it must not be clipped to the body.
     compoundDescendClippedRender(this, renderer, {_bodyVBar});
+    if (_bodyVBar != nullptr && _bodyVBar->isVisible()) {
+        _bodyVBar->render(renderer);
+    }
 }
 
 void Window::renderResizeGrip(IRenderBackend& renderer) const {
@@ -534,7 +541,7 @@ void Window::syncBodyScrollBar() {
         return;
     }
     const float maxScroll = std::max(0.0f, _contentExtentY - _bodyViewportH);
-    const bool needed = maxScroll > 0.5f;
+    const bool needed = _bodyScrollEnabled && maxScroll > 0.5f;
     _bodyVBar->setVisible(needed);
     if (!needed) {
         _scrollY = 0.0f;

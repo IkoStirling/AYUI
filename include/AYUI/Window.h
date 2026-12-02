@@ -91,9 +91,7 @@ public:
     bool isBodyScrollEnabled() const { return _bodyScrollEnabled; }
     bool scrollBodyBy(float dy);
 
-    // Test seam — exposes the SE hit-zone computation. Not virtual (single
-    // owner; no widget subclass should override). Returns ResizeEdge::None
-    // when _resizable=false or outside the SE band.
+    /// Determine the resize edge at a world-space point, excluding the visible scrollbar.
     ResizeEdge hitTestResizeEdge(const math::FVector2& worldPos) const;
 
 protected:
