@@ -440,6 +440,7 @@ private:
     void previewResponsiveBreakpoint(int breakpointIndex);
     math::FVector2 authoredRootSize() const;
     bool previewOverridesDocumentSize() const;
+    std::string encodeAuthoredDocument(bool pretty) const;
     void bindPropField(const char* id, const char* field, TextInput*& slot,
                        bool numericScrub);
     void commitPropField(const std::string& field, TextInput* slot);

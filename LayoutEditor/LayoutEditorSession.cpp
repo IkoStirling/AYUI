@@ -76,6 +76,26 @@
 namespace ayt::ui {
 namespace {
 
+math::FVector4 previewPropertyValue(const Widget& widget, UIAnimationProperty property) {
+    if (property == UIAnimationProperty::Opacity) {
+        return {widget.getOpacity(), 0.0f, 0.0f, 0.0f};
+    }
+    const auto value = property == UIAnimationProperty::Position
+        ? widget.getPosition() : widget.getSize();
+    return {value.x, value.y, 0.0f, 0.0f};
+}
+
+void applyPreviewProperty(Widget& widget, UIAnimationProperty property,
+                          const math::FVector4& value) {
+    if (property == UIAnimationProperty::Opacity) {
+        widget.setOpacity(value.x);
+    } else if (property == UIAnimationProperty::Position) {
+        widget.setPosition({value.x, value.y});
+    } else {
+        widget.setSize({value.x, value.y});
+    }
+}
+
 constexpr float kHandleHit = 8.0f;
 constexpr float kMinWidgetSize = 8.0f;
 
@@ -1773,15 +1793,7 @@ bool LayoutEditorSession::captureAnimationPreviewBaseline(int clipIndex) {
         AnimationPreviewValue value;
         value.targetId = track.targetId;
         value.property = track.property;
-        if (track.property == UIAnimationProperty::Opacity) {
-            value.value.x = target->getOpacity();
-        } else if (track.property == UIAnimationProperty::Position) {
-            value.value.x = target->getPosition().x;
-            value.value.y = target->getPosition().y;
-        } else {
-            value.value.x = target->getSize().x;
-            value.value.y = target->getSize().y;
-        }
+        value.value = previewPropertyValue(*target, track.property);
         values.push_back(std::move(value));
     }
     _animationPreviewBaseline = std::move(values);
@@ -1864,13 +1876,7 @@ void LayoutEditorSession::stopAnimationPreview() {
     for (const AnimationPreviewValue& value : baseline) {
         Widget* target = findInDocument(value.targetId);
         if (target == nullptr) continue;
-        if (value.property == UIAnimationProperty::Opacity) {
-            target->setOpacity(value.value.x);
-        } else if (value.property == UIAnimationProperty::Position) {
-            target->setPosition({value.value.x, value.value.y});
-        } else {
-            target->setSize({value.value.x, value.value.y});
-        }
+        applyPreviewProperty(*target, value.property, value.value);
     }
     _animationPreviewClipIndex = -1;
     _animationPreviewTimeMs = 0.0f;
@@ -3476,43 +3482,94 @@ bool LayoutEditorSession::save() {
     return saveAs(_documentPath);
 }
 
+std::string LayoutEditorSession::encodeAuthoredDocument(bool pretty) const {
+    struct PreviewProperty {
+        Widget* target;
+        const AnimationPreviewValue* authored;
+        math::FVector4 sample;
+    };
+    std::vector<PreviewProperty> properties;
+    if (_animationPreviewBaseline) {
+        for (const auto& authored : *_animationPreviewBaseline) {
+            if (Widget* target = findInDocument(authored.targetId)) {
+                properties.push_back({target, &authored,
+                    previewPropertyValue(*target, authored.property)});
+            }
+        }
+    }
+
+    struct ReadOnlyOverride {
+        TextInput* input;
+        bool authored;
+        bool displayed;
+    };
+    std::vector<ReadOnlyOverride> inputs;
+    if (_mode == Mode::Edit) {
+        std::vector<Widget*> pending{_docRoot};
+        std::vector<Widget*> children;
+        while (!pending.empty()) {
+            Widget* widget = pending.back();
+            pending.pop_back();
+            if (auto* input = dynamic_cast<TextInput*>(widget)) {
+                const auto state = _interactionStates.find(input);
+                if (state != _interactionStates.end() && state->second.hasReadOnly
+                    && state->second.readOnly != input->isReadOnly()) {
+                    inputs.push_back({input, state->second.readOnly, input->isReadOnly()});
+                }
+            }
+            collectAuthoredChildren(widget, children);
+            pending.insert(pending.end(), children.begin(), children.end());
+        }
+    }
+
+    const bool useAuthoredSize = previewOverridesDocumentSize();
+    const auto displayedSize = _docRoot->getSize();
+    const bool refreshLayout = useAuthoredSize || !properties.empty();
+    const auto restorePreview = [&] {
+        for (const auto& input : inputs) input.input->setReadOnly(input.displayed);
+        for (const auto& property : properties) {
+            applyPreviewProperty(*property.target, property.authored->property, property.sample);
+        }
+        if (useAuthoredSize) _docRoot->setSize(displayedSize);
+        if (refreshLayout) _docRoot->performLayout();
+    };
+
+    std::string encoded;
+    try {
+        for (const auto& property : properties) {
+            applyPreviewProperty(*property.target, property.authored->property, property.authored->value);
+        }
+        if (useAuthoredSize) _docRoot->setSize(_authoredRootSize);
+        if (refreshLayout) _docRoot->performLayout();
+        for (const auto& input : inputs) input.input->setReadOnly(input.authored);
+        encoded = _reuseLibrary.encodeDocument(_docRoot, _animationLibrary, pretty);
+    } catch (...) {
+        restorePreview();
+        throw;
+    }
+    restorePreview();
+    return encoded;
+}
+
 bool LayoutEditorSession::saveAs(const std::string& path) {
     if (_docRoot == nullptr || path.empty()) {
         return false;
     }
     if (_mode == Mode::Interact) setMode(Mode::Edit);
     endPropertyMutation();
-    const math::FVector2 previewSize = _docRoot->getSize();
-    const bool restorePreview = previewOverridesDocumentSize();
     try {
-        if (restorePreview) {
-            _docRoot->setSize(_authoredRootSize);
-            _docRoot->performLayout();
-        }
         UILayoutLoader saver;
-        const std::string document = _reuseLibrary.encodeDocument(
-            _docRoot, _animationLibrary, true);
-        if (!saver.saveJsonDocument(path, document)) {
-            if (restorePreview) applyPreviewToDocument();
+        if (!saver.saveJsonDocument(path, encodeAuthoredDocument(true))) {
             setStatus(utf8ToWide("Save failed: " + path));
             return false;
         }
     } catch (const std::exception& ex) {
-        if (restorePreview) {
-            _docRoot->setSize(previewSize);
-            _docRoot->performLayout();
-        }
         setStatus(utf8ToWide(std::string("Save aborted: ") + ex.what()));
         return false;
     } catch (...) {
-        if (restorePreview) {
-            _docRoot->setSize(previewSize);
-            _docRoot->performLayout();
-        }
         setStatus(L"Save aborted");
         return false;
     }
-    if (restorePreview) applyPreviewToDocument();
     _documentPath = path;
     (void)_history.markSaved();
     markDirty(_history.isDirty());
@@ -3525,9 +3582,9 @@ bool LayoutEditorSession::writeRecoveryCopy(const std::string& path) const {
     if (_docRoot == nullptr || path.empty()) return false;
     try {
         UILayoutLoader saver;
-        return saver.saveJsonDocument(
-            path, _reuseLibrary.encodeDocument(
-                _docRoot, _animationLibrary, true));
+        const std::string document = _interactionSnapshot
+            ? _interactionSnapshot->json : encodeAuthoredDocument(true);
+        return saver.saveJsonDocument(path, document);
     } catch (...) {
         return false;
     }
@@ -4273,7 +4330,13 @@ void LayoutEditorSession::applyProperty(const std::string& field,
     }
     if (field == "readOnly") {
         if (auto* ti = dynamic_cast<TextInput*>(_selected)) {
-            ti->setReadOnly(value == L"true" || value == L"1" || value == L"True");
+            const bool readOnly = value == L"true" || value == L"1" || value == L"True";
+            const auto state = _interactionStates.find(ti);
+            if (_mode == Mode::Edit && state != _interactionStates.end() && state->second.hasReadOnly) {
+                state->second.readOnly = readOnly;
+            } else {
+                ti->setReadOnly(readOnly);
+            }
             markDirty(true);
             return;
         }
@@ -4678,18 +4741,7 @@ void LayoutEditorSession::applyProperty(const std::string& field,
 LayoutEditorSession::Snapshot LayoutEditorSession::captureSnapshot() {
     Snapshot snap;
     if (_docRoot != nullptr) {
-        const math::FVector2 previewSize = _docRoot->getSize();
-        const bool restorePreview = previewOverridesDocumentSize();
-        if (restorePreview) {
-            _docRoot->setSize(_authoredRootSize);
-            _docRoot->performLayout();
-        }
-        snap.json = _reuseLibrary.encodeDocument(
-            _docRoot, _animationLibrary, false);
-        if (restorePreview) {
-            _docRoot->setSize(previewSize);
-            _docRoot->performLayout();
-        }
+        snap.json = encodeAuthoredDocument(false);
     }
     for (Widget* w : _selection) {
         if (w != nullptr && !w->getId().empty()) {
@@ -4834,8 +4886,12 @@ std::wstring LayoutEditorSession::propertyValueForWidget(
             return input->isPasswordMode() ? L"true" : L"false";
     }
     if (field == "readOnly") {
-        if (auto* input = dynamic_cast<TextInput*>(widget))
+        if (auto* input = dynamic_cast<TextInput*>(widget)) {
+            const auto state = _interactionStates.find(input);
+            if (_mode == Mode::Edit && state != _interactionStates.end() && state->second.hasReadOnly)
+                return state->second.readOnly ? L"true" : L"false";
             return input->isReadOnly() ? L"true" : L"false";
+        }
         if (auto* area = dynamic_cast<TextArea*>(widget))
             return area->isReadOnly() ? L"true" : L"false";
     }

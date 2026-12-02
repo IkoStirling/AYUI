@@ -257,6 +257,95 @@ TEST_CASE(saving_with_a_focused_submitted_property_keeps_undo_and_redo) {
     ui.shutdown();
 }
 
+TEST_CASE(saving_and_recovery_use_authored_state_during_editor_preview) {
+    ayt::test::ScratchDirectory scratch("designer-authored-save");
+    const auto saved = (scratch.path() / "saved.ui.json").string();
+    const auto recovery = (scratch.path() / "recovery.ui.json").string();
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(1360.0f, 820.0f);
+    const auto chrome = std::filesystem::path(AYUI_SOURCE_DIR)
+        / "../../EngineAssets/AYUI/ui/layout_editor.ui.json";
+    const bool loaded = ui.loadLayout(chrome.lexically_normal().string());
+    CHECK(loaded);
+    if (!loaded) return;
+
+    LayoutEditorSession session;
+    const bool attached = session.attach(ui, ui.root());
+    CHECK(attached);
+    if (!attached) return;
+    session.addWidget("TextInput");
+    CHECK_NOT_NULL(session.selected());
+    if (!session.selected()) return;
+    const auto inputId = session.selected()->getId();
+    session.addWidget("Button");
+    auto* button = session.selected();
+    CHECK_NOT_NULL(button);
+    if (!button) return;
+    const auto buttonId = button->getId();
+    const auto authoredSize = session.documentRoot()->getSize();
+
+    CHECK(session.createAnimationClip("fade"));
+    CHECK(session.addAnimationTrack(0, UIAnimationProperty::Opacity));
+    button->setOpacity(0.2f);
+    CHECK(session.captureAnimationKeyframe(0, 0, 0.0f, AnimationCurve::Linear));
+    button->setOpacity(0.8f);
+    CHECK(session.captureAnimationKeyframe(0, 0, 1000.0f, AnimationCurve::Linear));
+
+    LayoutPreviewSettings preview;
+    preview.followDocumentSize = false;
+    preview.pixelWidth = 1234;
+    preview.pixelHeight = 734;
+    session.setPreviewSettings(preview);
+    CHECK(session.previewAnimationFrame(0, 0.0f));
+    const auto previewSize = session.documentRoot()->getSize();
+    CHECK_FLOAT_EQ(button->getOpacity(), 0.2f, 1e-5f);
+    CHECK(session.saveAs(saved));
+    CHECK(session.writeRecoveryCopy(recovery));
+    CHECK_FLOAT_EQ(button->getOpacity(), 0.2f, 1e-5f);
+    CHECK_FLOAT_EQ(session.documentRoot()->getSize().x, previewSize.x, 1e-5f);
+    CHECK(session.isAnimationPreviewing());
+
+    for (const auto& path : {saved, recovery}) {
+        UILayoutLoader loader;
+        Widget* restored = loader.loadFromFile(path);
+        CHECK_NOT_NULL(restored);
+        if (!restored) continue;
+        CHECK_FLOAT_EQ(restored->getSize().x, authoredSize.x, 1e-5f);
+        CHECK_FLOAT_EQ(restored->getSize().y, authoredSize.y, 1e-5f);
+        auto* savedButton = loader.findWidgetById(buttonId);
+        auto* savedInput = dynamic_cast<TextInput*>(loader.findWidgetById(inputId));
+        CHECK_NOT_NULL(savedButton);
+        CHECK_NOT_NULL(savedInput);
+        if (savedButton) CHECK_FLOAT_EQ(savedButton->getOpacity(), 0.8f, 1e-5f);
+        if (savedInput) CHECK_FALSE(savedInput->isReadOnly());
+        destroyWidgetTree(restored);
+    }
+
+    session.selectById(inputId);
+    session.setMode(LayoutEditorSession::Mode::Interact);
+    auto* input = dynamic_cast<TextInput*>(session.selected());
+    CHECK_NOT_NULL(input);
+    if (input) CHECK_FALSE(input->isReadOnly());
+    session.setMode(LayoutEditorSession::Mode::Edit);
+    session.selectById(inputId);
+    session.setMode(LayoutEditorSession::Mode::Interact);
+    input = dynamic_cast<TextInput*>(session.selected());
+    CHECK_NOT_NULL(input);
+    if (input) CHECK_FALSE(input->isReadOnly());
+    session.setMode(LayoutEditorSession::Mode::Edit);
+    session.selectById(inputId);
+    session.applyProperty("readOnly", L"true");
+    session.setMode(LayoutEditorSession::Mode::Interact);
+    input = dynamic_cast<TextInput*>(session.selected());
+    CHECK_NOT_NULL(input);
+    if (input) CHECK(input->isReadOnly());
+    session.setMode(LayoutEditorSession::Mode::Edit);
+    session.detach();
+    ui.shutdown();
+}
+
 TEST_CASE(authoring_registry_is_the_single_palette_and_schema_source) {
     WidgetAuthoringRegistry& registry = WidgetAuthoringRegistry::get();
     std::unordered_set<std::string> types;
