@@ -145,7 +145,7 @@ void TabControl::removeTab(int index) {
     // If the removed tab is the active one, detach its content from _body
     // FIRST so the body doesn't end up pointing at a destroyed widget.
     if (index == _selectedIndex && _body != nullptr && removedContent != nullptr) {
-        _body->removeChild(removedContent);
+        remountBodyContent(-1);
     }
 
     _tabs.erase(_tabs.begin() + index);
@@ -182,6 +182,7 @@ void TabControl::removeTab(int index) {
 
 void TabControl::clearTabs() {
     // Detach host-owned contents and release serializer-owned contents.
+    remountBodyContent(-1);
     for (auto& tab : _tabs) {
         if (tab.content == nullptr) continue;
         tab.content->detachFromParent();
@@ -239,19 +240,22 @@ void TabControl::handleStripSelectionChanged(int stripIndex) {
 
 void TabControl::remountBodyContent(int newIndex) {
     if (_body == nullptr) return;
-    // Detach whatever is currently inside _body. Copy the pointer list
-    // first because getChildren() returns a const ref and we mutate via
-    // removeChild while iterating.
-    auto kidsSnapshot = _body->getChildren();
-    while (!kidsSnapshot.empty()) {
-        _body->removeChild(kidsSnapshot.back());
-        kidsSnapshot = _body->getChildren();
+    const bool validIndex = newIndex >= 0 && static_cast<size_t>(newIndex) < _tabs.size();
+    Widget* nextContent = validIndex ? _tabs[newIndex].content : nullptr;
+    if (nextContent != nullptr && nextContent->getParent() == _body) return;
+
+    if (UIManager* ui = UIManager::tryGet()) {
+        Widget* focused = ui->getFocusedWidget();
+        if (focused != _body && UIManager::isDescendantOf(focused, _body)) {
+            ui->setFocus(nullptr);
+        }
     }
-    if (newIndex < 0 || static_cast<size_t>(newIndex) >= _tabs.size()) return;
-    Widget* content = _tabs[newIndex].content;
-    if (content != nullptr) {
-        if (_tabs[newIndex].owned) _body->addChild(content);
-        else _body->addChildExternal(content);
+    while (!_body->getChildren().empty()) {
+        _body->removeChild(_body->getChildren().back());
+    }
+    if (nextContent != nullptr) {
+        if (_tabs[newIndex].owned) _body->addChild(nextContent);
+        else _body->addChildExternal(nextContent);
     }
 }
 

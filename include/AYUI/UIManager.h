@@ -114,7 +114,9 @@ public:
     void registerMenuBar(class MenuBar* bar);
     void unregisterMenuBar(class MenuBar* bar);
 
+    /// Replace the layout and release the outgoing tree's text editing focus.
     bool loadLayout(const std::string& path);
+    /// Replace the layout from JSON with the same focus handling as loadLayout.
     bool loadFromString(const std::string& json);
     // Disable FileWatcher hot-reload for the active layout (layout editors).
     void disableLayoutHotReload();
@@ -133,6 +135,7 @@ public:
     math::FVector2 physicalToLogical(const math::FVector2& point) const;
     math::FVector2 logicalToPhysical(const math::FVector2& point) const;
     void update(float dt);
+    /// Lay out this window using its own backend for text measurements.
     void layout();
     // Invalidate the layout cache so the next layout() re-runs performLayout
     // even when the client size is unchanged (dock float/hide, visibility).
@@ -415,8 +418,8 @@ public:
     // =====================================================================
     // Phase C (S4) — text-editing focus gate.
     // =====================================================================
-    // setFocus emits this callback whenever the focused widget's
-    // isTextEditingWidget() status flips. Hosts wire this to
+    // Focus changes and layout replacement update this callback when the
+    // window enters or leaves text editing. Hosts wire this to
     // AYDevice::TextInput::setEnabled so game keybinds don't fire while
     // the user is typing into a form. Default-constructed (no-op) so
     // existing tests that don't care about IME don't need to wire it.
@@ -648,6 +651,7 @@ private:
     // extra safety net we null the slot before destruction in cancelComposition.
     Widget* _compositionOwner = nullptr;
     bool    _composing = false;
+    bool    _textEditingFocus = false;
 
     // PR-C1 — list of attached Tooltips driven by update(dt). Non-owning;
     // the overlay root owns lifetime. Cleared on tearDownOverlayChildren /
@@ -659,6 +663,7 @@ private:
     // isTextEditingWidget() virtual. Used by setFocus to drive the
     // onTextEditingFocusChanged callback gate. nullptr returns false.
     static bool isTextEditing(Widget* w);
+    void publishTextEditingFocus(bool enabled);
 };
 
 } // namespace ayt::ui

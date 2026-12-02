@@ -673,6 +673,7 @@ void UIManager::shutdown() {
     // would no-op anyway. Force-clear the slot.
     _compositionOwner = nullptr;
     _composing = false;
+    _textEditingFocus = false;
     _loader.clearEventBindings();
     _loader.clearWidgetRegistry();
     releaseRootLayer();
@@ -743,6 +744,7 @@ bool UIManager::loadLayout(const std::string& path) {
         }
     }
     traceRootType("UIManager::loadLayout", _root, _overlayRoot);
+    if (_focusedWidget == nullptr) publishTextEditingFocus(false);
     return _root != nullptr;
 }
 
@@ -779,6 +781,7 @@ bool UIManager::loadFromString(const std::string& json) {
         }
     }
     traceRootType("UIManager::loadFromString", _root, _overlayRoot);
+    if (_focusedWidget == nullptr) publishTextEditingFocus(false);
     return _root != nullptr;
 }
 
@@ -978,6 +981,7 @@ void UIManager::layout() {
     if (_clientWidth == _lastLayoutWidth && _clientHeight == _lastLayoutHeight) {
         return;
     }
+    const ActiveScope selfGuard(this);
     _root->performLayout();
     _lastLayoutWidth = _clientWidth;
     _lastLayoutHeight = _clientHeight;
@@ -2410,6 +2414,7 @@ void UIManager::dropTransientWidgetPointers() {
     _hoverWidget = nullptr;
     _compositionOwner = nullptr;
     _composing = false;
+    _textEditingFocus = false;
     _activeModal = nullptr;
     _activeModalRoot = nullptr;
     // Keep _activeDropdown / anchor identity for closePopup paths that
@@ -2479,22 +2484,15 @@ void UIManager::setFocus(Widget* widget) {
         _focusedWidget->markDirty();
     }
 
-    // =================================================================
-    // Phase C (S4): text-editing focus gate. Flip the AYDevice TextInput
-    // enable/disable signal whenever the focused widget's
-    // isTextEditingWidget() status changes. Hosts wire
-    // onTextEditingFocusChanged to AYDevice::TextInput::setEnabled — game
-    // keybinds then go quiet while the user is typing into a form.
-    //
-    // We compute the "is now text editing" boolean before AND after the
-    // _focusedWidget reassignment so we capture the transition correctly
-    // when prev==old and widget==new.
-    // =================================================================
-    const bool wasTextEditing = isTextEditing(prev);
-    const bool isTextEditingNow = isTextEditing(_focusedWidget);
-    if (wasTextEditing != isTextEditingNow && onTextEditingFocusChanged) {
-        onTextEditingFocusChanged(isTextEditingNow);
-    }
+    publishTextEditingFocus(isTextEditing(_focusedWidget));
+}
+
+void UIManager::publishTextEditingFocus(bool enabled) {
+    // Keep the host's text-input state independently of a widget that could
+    // have been cleared by a no-dispatch teardown path.
+    if (_textEditingFocus == enabled) return;
+    _textEditingFocus = enabled;
+    if (onTextEditingFocusChanged) onTextEditingFocusChanged(enabled);
 }
 
 bool UIManager::isTextEditing(Widget* w) {

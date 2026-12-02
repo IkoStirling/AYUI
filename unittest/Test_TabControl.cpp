@@ -84,6 +84,49 @@ TEST_CASE(tabcontrol_add_tab_auto_selects_first) {
     CHECK(tc.getBodyPanel()->getChildren().front() == a);
 }
 
+TEST_CASE(tabcontrol_releases_focus_only_when_removing_the_focused_page) {
+    UIManager ui;
+    ui.initialize(nullptr);
+    auto* tabs = new TabControl();
+    auto* firstPage = new Panel();
+    auto* firstInput = new TextInput();
+    firstPage->addChild(firstInput);
+    auto* secondInput = new TextInput();
+    tabs->addTabOwned(L"First", firstPage);
+    tabs->addTabOwned(L"Second", secondInput);
+    ui.root()->addChild(tabs);
+    ui.setClientSize(320.0f, 240.0f);
+    ui.layout();
+
+    bool gate = false;
+    ui.onTextEditingFocusChanged = [&](bool enabled) { gate = enabled; };
+    ui.setFocus(firstInput);
+    CHECK(ui.onTextInput(L'A'));
+    CHECK(tabs->moveTab(0, 1));
+    CHECK(ui.getFocusedWidget() == firstInput);
+    CHECK(gate);
+
+    tabs->setSelectedIndex(0);
+    CHECK(firstPage->getParent() == nullptr);
+    CHECK(ui.getFocusedWidget() == nullptr);
+    CHECK(!gate);
+    CHECK(!ui.onTextInput(L'B'));
+    CHECK(firstInput->getText() == L"A");
+
+    ui.setFocus(secondInput);
+    CHECK(ui.onTextInput(L'C'));
+    CHECK(secondInput->getText() == L"C");
+    tabs->removeTab(0);
+    CHECK(ui.getFocusedWidget() == nullptr);
+    CHECK(!gate);
+
+    ui.setFocus(firstInput);
+    tabs->clearTabs();
+    CHECK(ui.getFocusedWidget() == nullptr);
+    CHECK(!gate);
+    ui.shutdown();
+}
+
 // C-9: setSelectedIndex swaps the body content + fires callback idempotently.
 TEST_CASE(tabcontrol_set_selected_index_swaps_content) {
     TabControl tc;

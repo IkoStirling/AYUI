@@ -359,10 +359,13 @@ backing。Additive/Multiply/Screen 只改变 RGB blend 方程，alpha 一律独�
 - 鼠标命中顺序：overlay 优先，再到 root；容器的 clip 同时约束绘制与 hit-test。
 - mouse-down 可以建立 capture；mouse-up、取消、reload 和 shutdown 必须释放 capture。
 - 键盘和文本输入发送给 focused Widget。
+- TabControl 切换或卸载活动页会释放该页内的焦点。重排时保留仍在挂接的活动页和焦点。
+- 用文件或 JSON 替换布局并清除焦点时，UIManager 结束宿主的文本编辑状态。
 - IME composition/commit 使用 UTF-8 字节输入，TextInput/TextArea 转换为平台 `wstring` 表示。
 - `UIEvent` 通过 `Widget::bubbleEvent` 向父树冒泡，handled 后停止。
 - DropdownManager 语义由 UIManager popup API 实现：同一窗口只保留当前活动 popup。
 - 多窗口宿主应为每个原生窗口维护对应 UIManager/窗口状态，不共享 focus 或 capture 指针。
+- UIManager 执行布局时按当前窗口的 backend 测量字体。
 
 拖放使用 `DragPayload`、drop target 和 overlay ghost。DockArea 在拖动期间计算 slot/leaf 引导，提交后重新布局 dock tree。
 

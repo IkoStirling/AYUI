@@ -58,6 +58,7 @@ public:
     // Selection. -1 = no tab selected (initial state until at least one tab
     // exists; when first tab is added, selection auto-moves to 0).
     int  getSelectedIndex() const { return _selectedIndex; }
+    /// Select a page and release focus held by the outgoing page.
     void setSelectedIndex(int index);
     const std::wstring& getSelectedLabel() const;
 

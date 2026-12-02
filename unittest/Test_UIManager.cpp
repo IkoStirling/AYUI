@@ -5,6 +5,7 @@
 #include "AYUI/UIManager.h"
 #include "AYUI/MockRenderer.h"
 #include "AYUI/Button.h"
+#include "AYUI/TabStrip.h"
 #include "AYUI/TextInput.h"
 #include "AYUI/TextArea.h"
 #include "AYUI/Window.h"
@@ -45,6 +46,46 @@ TEST_CASE(test_uimanager_load_and_render) {
     ui.render();
     CHECK(backend.getDrawCallCount() > 0);
     ui.shutdown();
+}
+
+TEST_CASE(uimanager_layout_measures_text_with_its_own_backend) {
+    struct MetricsBackend : MockRenderer {
+        explicit MetricsBackend(float width) : width(width) {}
+        TextMetrics measureText(const std::wstring&, int, float) const override {
+            ++measurements;
+            return {width, 16.0f, 12.0f, 4.0f};
+        }
+        float width;
+        mutable int measurements = 0;
+    };
+
+    MetricsBackend primaryMetrics(100.0f);
+    MetricsBackend auxiliaryMetrics(40.0f);
+    UIManager primary;
+    primary.initialize(&primaryMetrics);
+    auto* strip = new TabStrip();
+    strip->setSize({320.0f, 28.0f});
+    strip->addTab(L"Document");
+    primary.root()->addChild(strip);
+    primary.setClientSize(320.0f, 200.0f);
+    primary.layout();
+    const float tabWidth = strip->getChildren().front()->getWidth();
+    CHECK(primaryMetrics.measurements > 0);
+    CHECK(tabWidth > 100.0f);
+
+    UIManager auxiliary;
+    auxiliary.initialize(&auxiliaryMetrics);
+    const int primaryBefore = primaryMetrics.measurements;
+    const int auxiliaryBefore = auxiliaryMetrics.measurements;
+    primary.invalidateLayout();
+    primary.layout();
+    CHECK(primaryMetrics.measurements > primaryBefore);
+    CHECK(auxiliaryMetrics.measurements == auxiliaryBefore);
+    CHECK_FLOAT_EQ(strip->getChildren().front()->getWidth(), tabWidth, 1e-5f);
+    CHECK(UIManager::tryGet() == &auxiliary);
+
+    auxiliary.shutdown();
+    primary.shutdown();
 }
 
 TEST_CASE(uimanager_find_by_id_falls_back_to_runtime_widget_tree) {
@@ -1282,6 +1323,40 @@ TEST_CASE(uimanager_set_focus_toggles_text_editing_gate) {
     ui.setFocus(btn);
     CHECK(gateCount == 2);
 
+    ui.shutdown();
+}
+
+TEST_CASE(uimanager_replacing_layout_releases_host_text_editing_gate) {
+    ayt::test::ScratchDirectory scratch("replace-focused-layout");
+    const auto file = scratch.path() / "layout.json";
+    const char* inputLayout = R"({"type":"TextInput","id":"input"})";
+    const char* buttonLayout = R"({"type":"Button","id":"button"})";
+    {
+        std::ofstream stream(file, std::ios::binary);
+        stream << buttonLayout;
+    }
+
+    UIManager ui;
+    ui.initialize(nullptr);
+    std::vector<bool> gate;
+    ui.onTextEditingFocusChanged = [&](bool enabled) { gate.push_back(enabled); };
+    CHECK(ui.loadFromString(inputLayout));
+    ui.setFocus(ui.findById("input"));
+    CHECK(ui.onTextInput(L'A'));
+    CHECK(ui.loadFromString(buttonLayout));
+    CHECK(ui.getFocusedWidget() == nullptr);
+    CHECK(!ui.onTextInput(L'B'));
+    CHECK((gate == std::vector<bool>{true, false}));
+
+    CHECK(ui.loadFromString(inputLayout));
+    ui.setFocus(ui.findById("input"));
+    CHECK(ui.loadLayout(file.string()));
+    CHECK(ui.getFocusedWidget() == nullptr);
+    CHECK((gate == std::vector<bool>{true, false, true, false}));
+
+    ui.setFocus(ui.findById("button"));
+    CHECK(ui.loadFromString(buttonLayout));
+    CHECK((gate == std::vector<bool>{true, false, true, false}));
     ui.shutdown();
 }
 
