@@ -330,7 +330,8 @@ backing。Additive/Multiply/Screen 只改变 RGB blend 方程，alpha 一律独�
    justified whitespace 必须成为独立 advance，不能合并后丢失额外间距。
 6. **Clipboard**：Win32 写入使用消息窗口作为系统剪贴板所有者，并先准备 Unicode 数据再清空
    剪贴板。macOS 使用 pbcopy/pbpaste；Linux 优先 Wayland
-   wl-clipboard，再尝试 X11 xclip/xsel。所有 POSIX payload 都按 UTF-8 转换并设置 16 MiB 读取上限；
+   wl-clipboard，再尝试 X11 xclip/xsel。直接按 PATH 启动对应的读写程序，子进程打开自己的
+   stderr 目标，父进程在等待被信号中断时重试。所有 POSIX payload 都按 UTF-8 转换并设置 16 MiB 读取上限；
    helper 不存在、session 不可用或编码非法时返回 false，不创建进程内伪剪贴板。
 
 ## 5. 生命周期与所有权
