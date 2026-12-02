@@ -1,8 +1,9 @@
 #pragma once
 
 // Hover-delayed text popup mounted on UIManager's overlay. UIManager drives
-// attached tooltips from its update path; placement defaults below the target
-// and flips near the viewport edge. Tooltip is pick-through and never steals
+// attached tooltips from its update path. Placement starts below the target,
+// flips at the bottom edge and clamps horizontally. A hidden target ancestor
+// also ends hover. Tooltip is pick-through and never steals
 // mouse input.
 //
 // Tooltip lifetime is independent of its non-owning target pointer. Call

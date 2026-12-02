@@ -251,7 +251,9 @@ DockCard::~DockCard() {
 }
 
 void DockCard::setTitle(const std::wstring& title) {
+    if (_title == title) return;
     _title = title;
+    markDirty();
 }
 
 void DockCard::setContent(Widget* w) {
@@ -275,10 +277,10 @@ void DockCard::setContent(Widget* w) {
 }
 
 void DockCard::setCollapsed(bool c) {
+    if (_collapsed == c) return;
     _collapsed = c;
-    // AYWidget has no public setDirty flag; performLayout() is cheap
-    // for a DockCard (descend into one content child) and is invoked
-    // by the host's UIManager on the next frame. We just mutate state.
+    performLayout();
+    markDirty();
 }
 
 void DockCard::setFloatable(bool f) {
@@ -608,19 +610,28 @@ bool DockCard::onMouseMove(const UIMouseEvent& e) {
         bounds.maxX,
         bounds.minY + _headerHeight
     );
-    _closeHover = _closable && closeButtonRect().contains(e.mousePos);
-    _maximizeHover = !_closeHover && _showMaximizeButton
+    const bool closeHover = _closable && closeButtonRect().contains(e.mousePos);
+    const bool maximizeHover = !closeHover && _showMaximizeButton
         && maximizeButtonRect().contains(e.mousePos);
-    _minimizeHover = !_closeHover && !_maximizeHover && _showMinimizeButton
+    const bool minimizeHover = !closeHover && !maximizeHover && _showMinimizeButton
         && minimizeButtonRect().contains(e.mousePos);
-    _titleBarHover = titleBar.contains(e.mousePos) && !_closeHover
-        && !_maximizeHover && !_minimizeHover;
+    const bool titleHover = titleBar.contains(e.mousePos) && !closeHover
+        && !maximizeHover && !minimizeHover;
+    if (closeHover != _closeHover || maximizeHover != _maximizeHover
+        || minimizeHover != _minimizeHover || titleHover != _titleBarHover) {
+        _closeHover = closeHover;
+        _maximizeHover = maximizeHover;
+        _minimizeHover = minimizeHover;
+        _titleBarHover = titleHover;
+        markDirty();
+    }
     // No-op behaviour; return false so UIManager keeps tracking hover
     // propagation (mirrors the Widget::onMouseMove default).
     return false;
 }
 
 void DockCard::onMouseLeave() {
+    if (_titleBarHover || _closeHover || _maximizeHover || _minimizeHover) markDirty();
     _titleBarHover = false;
     _closeHover = false;
     _maximizeHover = false;

@@ -28,6 +28,43 @@ std::unique_ptr<DockCard> makeCard(const std::string& id, const std::wstring& ti
 
 TEST_SUITE(AYUI_DockArea)
 
+TEST_CASE(dock_card_refreshes_retained_title_hover_and_collapsed_body) {
+    auto* card = new DockCard();
+    card->setSize({300.0f, 150.0f});
+    card->setTitle(L"Timeline");
+    card->setClosable(true);
+    auto* content = new CompoundWidget();
+    card->setContent(content);
+    card->performLayout();
+    CHECK(content->getHeight() > 0.0f);
+
+    MockRenderer renderer;
+    card->render(renderer);
+    renderer.beginFrame();
+    card->render(renderer);
+    card->setTitle(L"Timeline *");
+    card->onMouseMove(UIMouseEvent(FVector2(295.0f, 10.0f), 0));
+    renderer.beginFrame();
+    card->render(renderer);
+    bool newTitle = false;
+    bool closeHighlight = false;
+    for (const auto& call : renderer.getDrawCalls()) {
+        if (call.type == MockRenderer::DrawCall::Text && call.text == L"Timeline *")
+            newTitle = true;
+        if (call.type == MockRenderer::DrawCall::Rect
+            && call.color.x == 0.55f && call.color.y == 0.18f)
+            closeHighlight = true;
+    }
+    CHECK(newTitle);
+    CHECK(closeHighlight);
+
+    card->setCollapsed(true);
+    CHECK_FLOAT_EQ(content->getHeight(), 0.0f, 1e-5f);
+    card->setCollapsed(false);
+    CHECK(content->getHeight() > 0.0f);
+    destroyWidgetTree(card);
+}
+
 TEST_CASE(test_dock_area_basic_construction) {
     DockArea dock;
     // The overlay is always present.

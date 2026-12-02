@@ -478,4 +478,40 @@ TEST_CASE(tooltip_does_not_fire_when_target_invisible) {
     ui.shutdown();
 }
 
+TEST_CASE(tooltip_clamps_right_edge_and_hides_with_target_ancestor) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(800.0f, 600.0f);
+
+    Button anchor;
+    CompoundWidget page;
+    page.setSize({800.0f, 600.0f});
+    anchor.setPosition({760.0f, 24.0f});
+    anchor.setSize({35.0f, 30.0f});
+    page.addChildExternal(&anchor);
+    ui.root()->addChildExternal(&page);
+    Tooltip* tooltip = Tooltip::attachTo(&anchor);
+    CHECK_NOT_NULL(tooltip);
+    if (!tooltip) return;
+    tooltip->setText(L"Toggle viewport helpers");
+    tooltip->setHoverDelay(0.1f);
+
+    ui.onMouseMove(770.0f, 30.0f);
+    ui.update(0.2f);
+    ui.update(0.2f);
+    CHECK(tooltip->isShowing());
+    CHECK(tooltip->getWorldBounds().maxX <= 800.0f);
+
+    page.setVisible(false);
+    ui.update(0.2f);
+    ui.update(0.2f);
+    CHECK_FALSE(tooltip->isShowing());
+    CHECK_FALSE(tooltip->isVisible());
+
+    tooltip->detach();
+    destroyWidgetTree(tooltip);
+    ui.shutdown();
+}
+
 TEST_SUITE_END

@@ -186,22 +186,11 @@ void Tooltip::tick(float dt, const math::FVector2& mousePos,
     }
     const math::FRectangle tBounds = _target->getWorldBounds();
 
-    // Tooltip follows target visibility. When the target's page is
-    // hidden (e.g. user switches from Capabilities -> Input via nav),
-    // the target's world bounds may STILL geometrically intersect the
-    // mouse cursor if the bounds were last computed when the page was
-    // visible — setVisible(false) does NOT move children, it only
-    // hides them. Without this gate, the tooltip could trigger over a
-    // hidden ancestor whose geometry overlaps the current mouse pos.
-    // Gallery-reported: hover TextInput on Input page fired the
-    // Capabilities C1 tooltip because page_basics...page_capabilities
-    // are siblings inside the same ScrollView; positions are stacked
-    // vertically so a hidden page's geometry doesn't intersect the
-    // visible viewport — but ANY host layout where hidden ancestors
-    // span the visible area (scrolled-out pages, dialog-stacked
-    // overlays) would trip this. Treat invisible targets as "not inside".
-    const bool inside =
-        _target->isVisible() && tBounds.contains(mousePos);
+    // The tooltip is mounted separately from its target's visibility tree.
+    bool inside = tBounds.contains(mousePos);
+    for (const Widget* widget = _target; widget && inside; widget = widget->getParent()) {
+        inside = widget->isVisible();
+    }
     if (inside) {
         if (!_hovering) {
             _hovering = true;
@@ -283,6 +272,9 @@ void Tooltip::syncPosition() {
     const math::FVector2 tipSize = getSize();
     // Default: below target.
     math::FVector2 pos(tBounds.minX, tBounds.maxY + kTipOffsetY);
+    if (_viewportSize.x > 0.0f) {
+        pos.x = std::clamp(pos.x, 0.0f, std::max(0.0f, _viewportSize.x - tipSize.x));
+    }
     // Flip above if it would overflow the viewport bottom.
     if (_viewportSize.y > 0.0f &&
         pos.y + tipSize.y > _viewportSize.y) {
