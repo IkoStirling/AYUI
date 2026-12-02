@@ -103,6 +103,8 @@ static bool hasStructuredChildPayload(Widget* widget) {
         || dynamic_cast<TileView*>(widget) != nullptr
         || dynamic_cast<ComboBox*>(widget) != nullptr
         || dynamic_cast<ColorPicker*>(widget) != nullptr
+        || dynamic_cast<TextArea*>(widget) != nullptr
+        || dynamic_cast<Tooltip*>(widget) != nullptr
         || dynamic_cast<TreeView*>(widget) != nullptr
         || dynamic_cast<RichText*>(widget) != nullptr
         || dynamic_cast<MenuItem*>(widget) != nullptr

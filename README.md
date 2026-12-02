@@ -381,7 +381,8 @@ Inspector 已覆盖 Slider/ProgressBar 的
 min/max/value、Image tint/UV、List/Tile 选择与尺寸、ScrollView 滚动条策略、TabStrip overflow、
 Grid 行列/间距以及 RichText wrap/overflow/line-height/max-lines。Grid 缩小时会拒绝丢弃已占用 cell；
 Image tint/UV、Grid 间距、透明度、TextInput 提示文字及本地化键、滑杆和进度条范围、
-ColorPicker 色板及选色、ScrollBar 方向均随布局往返。命令栈已记录 Property/Insert/Delete/Reorder/
+ColorPicker 色板及选色、ScrollBar 方向均随布局往返。TextArea 内部滚动容器和 Tooltip
+内部标签由控件属性重建。命令栈已记录 Property/Insert/Delete/Reorder/
 Transform/Clipboard 等类型化 edit intent。Inspector 的常规属性修改已经使用以稳定 Widget ID 为目标的
 小粒度 typed command，连续文本输入、数值 scrub 和颜色拖动各自合并为一次事务；结构编辑、复杂内容与
 画布变换仍保留完整 JSON snapshot 作为可靠 undo/redo 兜底。

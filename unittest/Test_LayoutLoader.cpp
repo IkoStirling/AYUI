@@ -32,6 +32,7 @@
 #include "AYUI/Box.h"
 #include "AYUI/Widget.h"
 #include "AYUI/WidgetSerializer.h"
+#include <nlohmann/json.hpp>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -153,6 +154,36 @@ TEST_CASE(layout_serializer_clone_applies_value_ranges_and_placeholder) {
         CHECK(restored->getLocalizationKey("placeholder") == "input.name");
     }
     destroyWidgetTree(cloned);
+}
+
+TEST_CASE(layout_round_trip_reconstructs_generated_children_once) {
+    const char* interactive[] = {
+        R"({"type":"TextArea","text":"Body","children":[
+            {"type":"ScrollView"},{"type":"ScrollView"}]})",
+        R"({"type":"Tooltip","text":"Tip","children":[
+            {"type":"TextLabel","text":"Tip"},{"type":"TextLabel","text":"Tip"}]})"
+    };
+    for (const char* legacy : interactive) {
+        UILayoutLoader loader;
+        std::string document = legacy;
+        for (int round = 0; round < 3; ++round) {
+            Widget* widget = loader.loadFromString(document);
+            CHECK_NOT_NULL(widget);
+            if (!widget) break;
+            CHECK(widget->getChildren().size() == 1u);
+            CHECK(loader.saveLayoutToString(widget, document, false));
+            CHECK(!nlohmann::json::parse(document).contains("children"));
+            destroyWidgetTree(widget);
+        }
+
+        Widget* cloned = WidgetSerializer::deserialize(legacy);
+        CHECK_NOT_NULL(cloned);
+        if (cloned) {
+            CHECK(cloned->getChildren().size() == 1u);
+            CHECK(!nlohmann::json::parse(WidgetSerializer::serializeWidget(cloned)).contains("children"));
+            destroyWidgetTree(cloned);
+        }
+    }
 }
 
 TEST_CASE(test_layout_loader_button) {

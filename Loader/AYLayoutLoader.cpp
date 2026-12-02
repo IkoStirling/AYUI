@@ -2001,7 +2001,11 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
     }
 
     // Children
-    if (j.contains("children") && j["children"].is_array()) {
+    // TextArea and Tooltip reconstruct their own child controls from
+    // their properties. Older files can include an already generated child.
+    if (j.contains("children") && j["children"].is_array()
+        && dynamic_cast<TextArea*>(widget) == nullptr
+        && dynamic_cast<Tooltip*>(widget) == nullptr) {
         const char* parentId = id.empty() ? type.c_str() : id.c_str();
         if (VBox* vbox = dynamic_cast<VBox*>(widget)) {
             for (const auto& childJson : j["children"]) {
