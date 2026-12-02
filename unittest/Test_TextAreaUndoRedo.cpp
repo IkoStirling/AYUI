@@ -314,6 +314,10 @@ TEST_CASE(ctrl_y_redo_via_uimanager_key_routing) {
     ui.setFocus(ta.getDocumentAsFocusable());
     ta.setText(L"foo");
     ta.insertChar(L'x');   // "foox"
+    std::vector<std::wstring> notifications;
+    ta.setOnTextChanged([&](const std::wstring& text) {
+        notifications.push_back(text);
+    });
 
     // Undo via Ctrl+Z
     ui.onKeyDown(UIKey_Control);
@@ -321,6 +325,8 @@ TEST_CASE(ctrl_y_redo_via_uimanager_key_routing) {
     ui.onKeyUp(UIKey_Z);
     ui.onKeyUp(UIKey_Control);
     CHECK(ta.getText() == L"foo");
+    CHECK(notifications.size() == 1);
+    CHECK(!notifications.empty() && notifications[0] == L"foo");
 
     // Redo via Ctrl+Y
     ui.onKeyDown(UIKey_Control);
@@ -328,6 +334,8 @@ TEST_CASE(ctrl_y_redo_via_uimanager_key_routing) {
     ui.onKeyUp(UIKey_Y);
     ui.onKeyUp(UIKey_Control);
     CHECK(ta.getText() == L"foox");
+    CHECK(notifications.size() == 2);
+    CHECK(notifications.size() == 2 && notifications[1] == L"foox");
     ui.shutdown();
 }
 

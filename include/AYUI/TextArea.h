@@ -157,6 +157,7 @@ public:
     // document widget, leaving single-line TextInput behavior unchanged.
     static bool focusedDocumentAcceptsTab(const Widget* focused);
 
+    /// Observe text changes, including content restored by undo and redo.
     void setOnTextChanged(std::function<void(const std::wstring&)> cb) {
         _onTextChanged = std::move(cb);
     }

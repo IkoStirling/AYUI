@@ -1391,12 +1391,8 @@ void TextArea::fireTextChanged() {
 // undo step must remain independently restorable even after many other
 // edits have happened.
 //
-// restoreSnapshot is the inverse: it pushes back into all six editing
-// state fields and marks the text cache dirty. It does NOT call
-// fireTextChanged because onTextChanged listeners would otherwise get a
-// spurious callback for an undo (which is already a user-visible action
-// the host should learn about via the canRedo + getText pair, not via
-// onTextChanged). Listeners can observe undo via a future hook if needed.
+// restoreSnapshot restores the editing state and notifies listeners after
+// history and document state have been updated, when content actually changed.
 //
 // pushUndo is the bookkeeping: capture current state, append to undo,
 // drop redo (linear-history semantics). Called at the TOP of each
@@ -1418,6 +1414,7 @@ TextArea::TextEditSnapshot TextArea::captureSnapshot() const {
 }
 
 void TextArea::restoreSnapshot(const TextEditSnapshot& s) {
+    const bool textChanged = _lines != s.lines;
     _lines         = s.lines;
     _caretLine     = s.caretLine;
     _caretCol      = s.caretCol;
@@ -1436,6 +1433,7 @@ void TextArea::restoreSnapshot(const TextEditSnapshot& s) {
     _textCacheDirty = true;
     syncDocumentSizeToContent();
     invalidateDocument();
+    if (textChanged) fireTextChanged();
 }
 
 void TextArea::pushUndo() {
