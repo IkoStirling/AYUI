@@ -111,6 +111,7 @@ bool parseWidgetStyle(const json& j, WidgetStyle& out) {
     if (j.contains("textColor")) {
         out.textColor = parseColorJson(j["textColor"], out.textColorToken);
     }
+    const json* borderColor = j.contains("borderColor") ? &j["borderColor"] : nullptr;
     if (j.contains("border") && j["border"].is_object()) {
         const auto& b = j["border"];
         if (b.contains("width")) {
@@ -120,9 +121,10 @@ bool parseWidgetStyle(const json& j, WidgetStyle& out) {
             out.border.cornerRadius = b["cornerRadius"].get<float>();
         }
         if (b.contains("color")) {
-            out.border.color = parseColorJson(b["color"], out.borderColorToken);
+            borderColor = &b["color"];
         }
     }
+    if (borderColor) out.border.color = parseColorJson(*borderColor, out.borderColorToken);
     // Phase C: text-editing-widget colors. Default-valued (already set by
     // StyleBuilder::makeDefault), so JSON that omits them keeps the sky
     // blue underline + muted gray placeholder. We read them only if the

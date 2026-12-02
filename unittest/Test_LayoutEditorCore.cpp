@@ -30,6 +30,7 @@
 #include "AYUI/Image.h"
 #include "AYUI/Panel.h"
 #include "AYUI/RichText.h"
+#include "AYUI/Style.h"
 #include "AYUI/TabControl.h"
 #include "AYUI/TextInput.h"
 #include "AYUI/TreeView.h"
@@ -39,6 +40,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -405,6 +407,50 @@ TEST_CASE(designer_keeps_text_undo_distinct_and_reopens_a_unicode_duplicate) {
     CHECK(session.open(path));
     session.selectById(duplicateId);
     CHECK(session.selected() != nullptr && session.selected()->getId() == duplicateId);
+    session.detach();
+    ui.shutdown();
+}
+
+TEST_CASE(designer_rejects_partial_and_nonfinite_authored_values) {
+    ayt::test::ScratchDirectory scratch("designer-invalid-values");
+    const auto path = (scratch.path() / "valid.ui.json").string();
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(1360.0f, 820.0f);
+    const auto chrome = std::filesystem::path(AYUI_SOURCE_DIR)
+        / "../../EngineAssets/AYUI/ui/layout_editor.ui.json";
+    const bool loaded = ui.loadLayout(chrome.lexically_normal().string());
+    CHECK(loaded);
+    if (!loaded) return;
+
+    LayoutEditorSession session;
+    const bool attached = session.attach(ui, ui.root());
+    CHECK(attached);
+    if (!attached) return;
+    session.addWidget("Image");
+    auto* image = dynamic_cast<Image*>(session.selected());
+    CHECK_NOT_NULL(image);
+    if (!image) return;
+    const auto imageId = image->getId();
+    session.applyProperty("x", L" 75 ");
+    CHECK_FLOAT_EQ(image->getPosition().x, 75.0f, 1e-5f);
+    session.applyProperty("x", L"12oops");
+    CHECK_FLOAT_EQ(image->getPosition().x, 75.0f, 1e-5f);
+    session.applyProperty("x", L"nan");
+    CHECK_FLOAT_EQ(image->getPosition().x, 75.0f, 1e-5f);
+
+    session.applyProperty("imageTint", L"#112233FF");
+    const auto tint = image->getColor();
+    CHECK_FLOAT_EQ(tint.x, 17.0f / 255.0f, 1e-5f);
+    session.applyProperty("imageTint", L"#1122GG");
+    CHECK(image->getColor() == tint);
+    CHECK(session.saveAs(path));
+    CHECK(session.open(path));
+    session.selectById(imageId);
+    auto* restored = dynamic_cast<Image*>(session.selected());
+    CHECK_NOT_NULL(restored);
+    if (restored) CHECK_FLOAT_EQ(restored->getPosition().x, 75.0f, 1e-5f);
     session.detach();
     ui.shutdown();
 }
@@ -1434,6 +1480,48 @@ TEST_CASE(theme_editor_renames_tokens_and_repairs_style_references) {
     CHECK(!preview.hasColorToken("color.accent"));
     CHECK(preview.hasFloatToken("space.md"));
     CHECK(preview.hasFloatToken("radius.control"));
+}
+
+TEST_CASE(theme_editor_keeps_border_binding_and_protects_group_contents) {
+    const std::string source = R"({
+        "tokens":{
+            "color":{"menu":{"normal":[0.1,0.1,0.1,1],"light":[1,1,1,1]},
+                     "accent":[0.2,0.4,0.8,1]}
+        },
+        "sheets":{"controls":{"styles":{
+            "target":{"border":{"width":2,"color":"$color.menu.normal"}},
+            "legacy":{"border":{"width":3},"borderColor":"$color.accent"}
+        }}}
+    })";
+    LayoutThemeEditorModel model;
+    std::string error;
+    CHECK(model.load(source, &error));
+    CHECK(model.styleProperty("controls", "target", "borderColor") == "$color.menu.normal");
+    CHECK(model.setStyleProperty("controls", "target", "borderColor", "$color.accent", &error));
+    CHECK(model.styleProperty("controls", "target", "borderColor") == "$color.accent");
+    const auto authored = model.serialize(false);
+    CHECK_FALSE(model.setColorToken("color.menu", {1.0f, 0.0f, 0.0f, 1.0f}, &error));
+    CHECK_FALSE(model.setColorToken("color.accent.child", {1.0f, 0.0f, 0.0f, 1.0f}, &error));
+    CHECK_FALSE(model.renameToken("color.menu", "space.menu", &error));
+    CHECK(model.serialize(false) == authored);
+
+    Theme preview = model.buildPreviewTheme();
+    CHECK(preview.hasColorToken("color.menu.normal"));
+    CHECK(preview.hasColorToken("color.menu.light"));
+    CHECK(preview.hasColorToken("color.accent"));
+    std::unique_ptr<StyleSheet> sheet(preview.buildComposedSheet());
+    const auto* target = sheet->getStyle("target");
+    const auto* legacy = sheet->getStyle("legacy");
+    CHECK_NOT_NULL(target);
+    CHECK_NOT_NULL(legacy);
+    if (target) {
+        CHECK(target->borderColorToken == "color.accent");
+        CHECK_FLOAT_EQ(target->border.width, 2.0f, 1e-5f);
+    }
+    if (legacy) {
+        CHECK(legacy->borderColorToken == "color.accent");
+        CHECK_FLOAT_EQ(legacy->border.width, 3.0f, 1e-5f);
+    }
 }
 
 TEST_SUITE_END

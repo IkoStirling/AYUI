@@ -42,19 +42,16 @@ std::vector<std::string> tokenPath(const std::string& key) {
     return {key};
 }
 
-json* findToken(json& root, const std::string& key, bool create) {
+json* ensureTokenLeaf(json& root, const std::string& key) {
     std::vector<std::string> parts = tokenPath(key);
     if (parts.empty()) return nullptr;
     json* current = &root["tokens"];
     for (const std::string& part : parts) {
-        if (!current->is_object()) {
-            if (!create) return nullptr;
-            *current = json::object();
-        }
-        if (!create && !current->contains(part)) return nullptr;
+        if (current->is_null()) *current = json::object();
+        if (!current->is_object()) return nullptr;
         current = &(*current)[part];
     }
-    return current;
+    return current->is_object() ? nullptr : current;
 }
 
 const json* findToken(const json& root, const std::string& key) {
@@ -210,8 +207,8 @@ bool LayoutThemeEditorModel::setColorToken(
         return fail(error, "Color token contains a non-finite value");
     }
     json root = json::parse(_json);
-    json* token = findToken(root, key, true);
-    if (token == nullptr) return fail(error, "Invalid color token key");
+    json* token = ensureTokenLeaf(root, key);
+    if (token == nullptr) return fail(error, "Color token conflicts with a token group or parent");
     *token = {value.x, value.y, value.z, value.w};
     _json = root.dump();
     return true;
@@ -224,8 +221,8 @@ bool LayoutThemeEditorModel::setFloatToken(
     }
     if (!std::isfinite(value)) return fail(error, "Float token must be finite");
     json root = json::parse(_json);
-    json* token = findToken(root, key, true);
-    if (token == nullptr) return fail(error, "Invalid float token key");
+    json* token = ensureTokenLeaf(root, key);
+    if (token == nullptr) return fail(error, "Float token conflicts with a token group or parent");
     *token = value;
     _json = root.dump();
     return true;
@@ -237,7 +234,7 @@ bool LayoutThemeEditorModel::renameToken(
     if (!validKey(newKey)) return fail(error, "Invalid replacement token key");
     json root = json::parse(_json);
     const json* source = findToken(static_cast<const json&>(root), oldKey);
-    if (source == nullptr) return fail(error, "Source token does not exist");
+    if (source == nullptr || source->is_object()) return fail(error, "Source token does not exist");
     if (findToken(static_cast<const json&>(root), newKey) != nullptr) {
         return fail(error, "Replacement token already exists");
     }
@@ -247,7 +244,7 @@ bool LayoutThemeEditorModel::renameToken(
         : newKey.rfind("color.", 0) != 0;
     if (!sameKind) return fail(error, "Token rename cannot change value kind");
     const json copy = *source;
-    json* destination = findToken(root, newKey, true);
+    json* destination = ensureTokenLeaf(root, newKey);
     if (destination == nullptr) return fail(error, "Invalid replacement token key");
     *destination = copy;
     if (!eraseToken(root, oldKey)) {
@@ -287,7 +284,16 @@ bool LayoutThemeEditorModel::setStyleProperty(
         return fail(error, "Style references an unknown token");
     }
     json root = json::parse(_json);
-    root["sheets"][fragment]["styles"][styleId][property] = tokenOrLiteral;
+    auto& style = root["sheets"][fragment]["styles"][styleId];
+    if (property == "borderColor") {
+        auto& border = style["border"];
+        if (!border.is_null() && !border.is_object())
+            return fail(error, "Style border must be an object");
+        border["color"] = tokenOrLiteral;
+        style.erase("borderColor");
+    } else {
+        style[property] = tokenOrLiteral;
+    }
     _json = root.dump();
     return true;
 }
@@ -305,9 +311,16 @@ std::string LayoutThemeEditorModel::styleProperty(
         return {};
     }
     const json& style = sheet["styles"][styleId];
-    if (!style.is_object() || !style.contains(property)) return {};
-    const json& value = style[property];
-    return value.is_string() ? value.get<std::string>() : value.dump();
+    if (!style.is_object()) return {};
+    const json* value = nullptr;
+    if (property == "borderColor" && style.contains("border")
+        && style["border"].is_object() && style["border"].contains("color")) {
+        value = &style["border"]["color"];
+    } else if (style.contains(property)) {
+        value = &style[property];
+    }
+    if (!value) return {};
+    return value->is_string() ? value->get<std::string>() : value->dump();
 }
 
 bool LayoutThemeEditorModel::createStyle(

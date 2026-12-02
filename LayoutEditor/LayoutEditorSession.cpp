@@ -48,6 +48,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cctype>
 #include <cmath>
 #include <codecvt>
@@ -168,21 +169,24 @@ std::wstring formatFloat(float v) {
     return oss.str();
 }
 
-bool parseFloat(const std::wstring& s, float& out) {
-    try {
-        size_t idx = 0;
-        out = std::stof(wideToUtf8(s), &idx);
-        return idx > 0;
-    } catch (...) {
-        return false;
-    }
-}
-
 std::wstring trimWide(std::wstring value) {
     const auto first = value.find_first_not_of(L" \t\r\n");
     if (first == std::wstring::npos) return {};
     const auto last = value.find_last_not_of(L" \t\r\n");
     return value.substr(first, last - first + 1);
+}
+
+bool parseFloat(const std::wstring& s, float& out) {
+    try {
+        const std::string encoded = wideToUtf8(trimWide(s));
+        size_t index = 0;
+        const float parsed = std::stof(encoded, &index);
+        if (index != encoded.size() || !std::isfinite(parsed)) return false;
+        out = parsed;
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 
 std::wstring lowerWide(std::wstring value) {
@@ -244,22 +248,21 @@ bool parseColorHex(std::wstring value, math::FVector4& out) {
     value = trimWide(std::move(value));
     if (!value.empty() && value.front() == L'#') value.erase(value.begin());
     if (value.size() != 6u && value.size() != 8u) return false;
-    try {
-        const unsigned long packed = std::stoul(value, nullptr, 16);
-        const bool hasAlpha = value.size() == 8u;
-        const unsigned int r = hasAlpha ? (packed >> 24u) & 0xffu
-                                        : (packed >> 16u) & 0xffu;
-        const unsigned int g = hasAlpha ? (packed >> 16u) & 0xffu
-                                        : (packed >> 8u) & 0xffu;
-        const unsigned int b = hasAlpha ? (packed >> 8u) & 0xffu
-                                        : packed & 0xffu;
-        const unsigned int a = hasAlpha ? packed & 0xffu : 0xffu;
-        out = math::FVector4(r / 255.0f, g / 255.0f, b / 255.0f,
-                             a / 255.0f);
-        return true;
-    } catch (...) {
-        return false;
-    }
+    const std::string encoded = wideToUtf8(value);
+    const char* end = encoded.data() + encoded.size();
+    unsigned long packed = 0;
+    const auto parsed = std::from_chars(encoded.data(), end, packed, 16);
+    if (parsed.ec != std::errc{} || parsed.ptr != end) return false;
+    const bool hasAlpha = value.size() == 8u;
+    const unsigned int r = hasAlpha ? (packed >> 24u) & 0xffu
+                                    : (packed >> 16u) & 0xffu;
+    const unsigned int g = hasAlpha ? (packed >> 16u) & 0xffu
+                                    : (packed >> 8u) & 0xffu;
+    const unsigned int b = hasAlpha ? (packed >> 8u) & 0xffu
+                                    : packed & 0xffu;
+    const unsigned int a = hasAlpha ? packed & 0xffu : 0xffu;
+    out = math::FVector4(r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f);
+    return true;
 }
 
 std::vector<std::wstring> propertyOptionLabels(AuthoringProperty property) {
