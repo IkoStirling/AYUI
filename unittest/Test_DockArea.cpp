@@ -2,6 +2,8 @@
 #include "AYUI/DockArea.h"
 #include "AYUI/DockCard.h"
 #include "AYUI/DockOverlay.h"
+#include "AYUI/DockTabGroup.h"
+#include "AYUI/TileView.h"
 #include "AYUI/Box.h"
 #include "AYUI/Widget.h"
 #include "AYUI/TextLabel.h"
@@ -439,6 +441,48 @@ TEST_CASE(test_dock_area_slot_weight_override) {
     CHECK(dock.getSlotWeight(DockArea::Slot::Right) > 0.0f);
     dock.setSlotMinSize(DockArea::Slot::Left, 120.0f);
     CHECK_FLOAT_EQ(dock.getSlotMinSize(DockArea::Slot::Left), 120.0f, 1e-5f);
+}
+
+TEST_CASE(dock_and_tile_labels_elide_only_at_grapheme_boundaries) {
+    struct WidthInCodeUnits : MockRenderer {
+        TextMetrics measureText(const std::wstring& text, int, float) const override {
+            return {8.0f * float(text.size()), 16.0f, 12.0f, 4.0f};
+        }
+    } renderer;
+    auto* group = new DockTabGroup();
+    auto* card = new DockCard();
+    card->setClosable(false);
+    group->addTab(card);
+    TileCell tile;
+    const auto visibleLabels = [&] {
+        std::vector<std::wstring> labels;
+        for (const auto& call : renderer.getDrawCalls()) {
+            if (call.type == MockRenderer::DrawCall::Text) labels.push_back(call.text);
+        }
+        return labels;
+    };
+    for (const std::wstring first : {L"e\u0301", L"\U0001f1fa\U0001f1f8"}) {
+        const std::wstring title = first + L"brandom.log";
+        card->setTitle(title);
+        group->setSize({28.0f, 100.0f});
+        group->performLayout();
+        renderer.beginFrame();
+        group->render(renderer);
+        const auto dockLabels = visibleLabels();
+        CHECK(!dockLabels.empty() && dockLabels.back() == L"\u2026");
+
+        tile.setText(title);
+        tile.setSize({28.0f, 100.0f});
+        renderer.beginFrame();
+        tile.onRender(renderer);
+        CHECK((visibleLabels() == std::vector<std::wstring>{L"\u2026"}));
+    }
+    tile.setText(L"ABCD e\u0301");
+    tile.setSize({36.0f, 100.0f});
+    renderer.beginFrame();
+    tile.onRender(renderer);
+    CHECK((visibleLabels() == std::vector<std::wstring>{L"A\u2026"}));
+    destroyWidgetTree(group);
 }
 
 TEST_SUITE_END

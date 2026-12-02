@@ -6,6 +6,7 @@
 #include "AYUI/TextMeasure.h"
 #include "AYUI/UIKeyCode.h"
 #include "AYUI/UIManager.h"
+#include "AYUI/UnicodeText.h"
 
 #include <algorithm>
 #include <cmath>
@@ -60,16 +61,20 @@ std::wstring ellipsizeTileText(const std::wstring& text,
 
     // Keep both ends: asset labels often carry their distinguishing suffix
     // (including the extension) at the end. Binary-search the number of
-    // retained characters so this cost is paid only when the cell cache is
-    // invalidated, not on every frame.
-    size_t low = 0;
-    size_t high = text.size();
-    while (low < high) {
-        const size_t kept = low + (high - low + 1u) / 2u;
+    // retained graphemes. This only runs when the cell cache is invalidated.
+    const auto clusters = analyzeUnicodeText(text).clusters;
+    const auto elidedText = [&](size_t kept) {
         const size_t prefix = (kept + 1u) / 2u;
         const size_t suffix = kept - prefix;
-        const std::wstring candidate = text.substr(0, prefix) + ellipsis
-            + text.substr(text.size() - suffix, suffix);
+        std::wstring result = text.substr(0, clusters[prefix].textStart) + ellipsis;
+        if (suffix != 0) result += text.substr(clusters[clusters.size() - suffix].textStart);
+        return result;
+    };
+    size_t low = 0;
+    size_t high = clusters.size() - 1;
+    while (low < high) {
+        const size_t kept = low + (high - low + 1u) / 2u;
+        const std::wstring candidate = elidedText(kept);
         if (measurePrefixWidth(candidate, candidate.size(), &renderer,
                                fontSize) <= availableWidth) {
             low = kept;
@@ -78,10 +83,7 @@ std::wstring ellipsizeTileText(const std::wstring& text,
         }
     }
 
-    const size_t prefix = (low + 1u) / 2u;
-    const size_t suffix = low - prefix;
-    return text.substr(0, prefix) + ellipsis
-        + text.substr(text.size() - suffix, suffix);
+    return elidedText(low);
 }
 
 } // namespace
@@ -264,7 +266,9 @@ TileCell::HitRegion TileCell::hitRegion(
 void TileCell::bindOwner(TileView* owner, int index, float labelHeight,
                          float infoStripHeight, float cornerMarkerSize,
                          float thumbnailAspectRatio) {
-    const bool changed = _owner != owner || _index != index
+    const bool newItem = _owner != owner || _index != index;
+    if (newItem) renewAccessibilityId();
+    const bool changed = newItem
         || std::fabs(_labelHeight - labelHeight) > 0.01f
         || std::fabs(_infoStripHeight - infoStripHeight) > 0.01f
         || std::fabs(_cornerMarkerSize - cornerMarkerSize) > 0.01f
@@ -476,6 +480,9 @@ TileView::~TileView() {
 
 void TileView::setItems(const std::vector<std::wstring>& items) {
     _items = items;
+    for (TileCell* cell : _cellPool) {
+        if (cell != nullptr) cell->renewAccessibilityId();
+    }
     clearClickTracking();
     finishMarquee();
 
@@ -1306,6 +1313,15 @@ bool TileView::performAccessibilityAction(
     case AccessibilityAction::Select:
         setSelectedIndex(cell->getIndex());
         return true;
+    case AccessibilityAction::AddToSelection: {
+        const int index = cell->getIndex();
+        if (isSelected(index)) return true;
+        if (_selectionMode == SelectionMode::Single && !_selectedIndices.empty()) return false;
+        auto selection = _selectedIndices;
+        selection.push_back(index);
+        setSelectedIndices(selection);
+        return true;
+    }
     case AccessibilityAction::Press:
         setSelectedIndex(cell->getIndex());
         activateIndex(cell->getIndex());

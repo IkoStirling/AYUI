@@ -704,4 +704,65 @@ TEST_CASE(tileview_visible_cells_publish_focus_and_selection_semantics) {
     manager.shutdown();
 }
 
+TEST_CASE(tileview_accessibility_retires_recycled_items_and_marks_clipped_tiles) {
+    UIManager manager;
+    manager.initialize(nullptr);
+    manager.setClientSize(800.0f, 600.0f);
+    auto* view = new TileView();
+    view->setPosition({60.0f, 140.0f});
+    view->setSize({220.0f, 120.0f});
+    view->setContentPadding(0.0f);
+    view->setTileSize({60.0f, 50.0f});
+    view->setTileSpacing(0.0f);
+    view->setItems(makeTileItems(48));
+    manager.root()->addChild(view);
+    manager.layout();
+
+    auto* first = view->cellForLogicalIndex(0);
+    CHECK_NOT_NULL(first);
+    const uint64_t previousId = first->getAccessibilityId();
+    view->setScrollOffset({0.0f, 253.0f});
+    CHECK(first->getIndex() > 0);
+    const auto tree = manager.buildAccessibilityTree();
+    const auto* rebound = findAccessibilityLabel(tree, first->getText());
+    CHECK_NOT_NULL(rebound);
+    CHECK(rebound->id != previousId);
+    CHECK((rebound->states & AccessibilityState_Offscreen) != 0);
+    CHECK(!manager.performAccessibilityAction(previousId, AccessibilityAction::Select));
+    CHECK(view->getSelectedIndex() == -1);
+    view->setScrollOffset({0.0f, 0.0f});
+    const uint64_t beforeModelReplace = view->cellForLogicalIndex(0)->getAccessibilityId();
+    view->setItems(makeTileItems(48));
+    CHECK(view->cellForLogicalIndex(0)->getAccessibilityId() != beforeModelReplace);
+    manager.shutdown();
+}
+
+TEST_CASE(tileview_accessibility_adds_without_replacing_the_existing_selection) {
+    UIManager manager;
+    manager.initialize(nullptr);
+    manager.setClientSize(400.0f, 300.0f);
+    auto* view = new TileView();
+    view->setSize({360.0f, 240.0f});
+    view->setItems(makeTileItems(8));
+    manager.root()->addChild(view);
+    view->setSelectionMode(TileView::SelectionMode::Extended);
+    view->setSelectedIndices({0, 1});
+
+    auto* tile = view->cellForLogicalIndex(2);
+    CHECK_NOT_NULL(tile);
+    const uint64_t nodeId = tile->getAccessibilityId();
+    CHECK(manager.performAccessibilityAction(nodeId, AccessibilityAction::AddToSelection));
+    CHECK((view->getSelectedIndices() == std::vector<int>{0, 1, 2}));
+    CHECK(manager.performAccessibilityAction(nodeId, AccessibilityAction::AddToSelection));
+    CHECK((view->getSelectedIndices() == std::vector<int>{0, 1, 2}));
+
+    view->setSelectionMode(TileView::SelectionMode::Single);
+    view->setSelectedIndex(0);
+    CHECK(!manager.performAccessibilityAction(nodeId, AccessibilityAction::AddToSelection));
+    CHECK((view->getSelectedIndices() == std::vector<int>{0}));
+    CHECK(manager.performAccessibilityAction(nodeId, AccessibilityAction::Select));
+    CHECK((view->getSelectedIndices() == std::vector<int>{2}));
+    manager.shutdown();
+}
+
 TEST_SUITE_END

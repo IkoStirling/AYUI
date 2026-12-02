@@ -46,6 +46,23 @@ TEST_CASE(textinput_submits_from_main_and_keypad_enter) {
     ui.shutdown();
 }
 
+TEST_CASE(textinput_next_keystroke_preserves_a_grapheme_joined_at_insertion) {
+    for (const auto& sample : {
+            std::pair{L"\u0301!", L"e"}, std::pair{L"\U0001f1f8!", L"\U0001f1fa"}}) {
+        TextInput input;
+        input.setFocus(true);
+        input.setText(sample.first);
+        input.setCaret(0);
+        CHECK(input.onTextInputText(sample.second));
+        const std::wstring joined = std::wstring(sample.second)
+            + std::wstring(sample.first, std::char_traits<wchar_t>::length(sample.first) - 1);
+        CHECK(input.getCaret() == joined.size());
+        CHECK(!input.hasSelection());
+        CHECK(input.onTextInput(L'X'));
+        CHECK(input.getText() == joined + L"X!");
+    }
+}
+
 // C-3: insertChar at caret 0 appends text. Caret advances to one past
 // the inserted char.
 TEST_CASE(textinput_insert_char_basic) {

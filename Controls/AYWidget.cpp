@@ -220,6 +220,10 @@ Widget::Widget()
     , _parent(nullptr)
     , _visible(true)
 {
+    renewAccessibilityId();
+}
+
+void Widget::renewAccessibilityId() {
     _accessibilityId = g_nextAccessibilityId.fetch_add(1, std::memory_order_relaxed);
 }
 

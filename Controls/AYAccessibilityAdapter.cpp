@@ -754,7 +754,16 @@ public:
     }
 
     HRESULT STDMETHODCALLTYPE Select() override { return invokeAction(AccessibilityAction::Select); }
-    HRESULT STDMETHODCALLTYPE AddToSelection() override { return Select(); }
+    HRESULT STDMETHODCALLTYPE AddToSelection() override {
+        FlatAccessibilityNode record;
+        if (!_state || !_state->getNode(_nodeId, record)) return UIA_E_ELEMENTNOTAVAILABLE;
+        if ((record.node.actions & accessibilityActionMask(AccessibilityAction::AddToSelection)) == 0) {
+            return Select();
+        }
+        if ((record.node.states & AccessibilityState_Enabled) == 0) return UIA_E_ELEMENTNOTENABLED;
+        return _state->perform(_nodeId, AccessibilityAction::AddToSelection)
+            ? S_OK : UIA_E_INVALIDOPERATION;
+    }
     HRESULT STDMETHODCALLTYPE RemoveFromSelection() override { return UIA_E_NOTSUPPORTED; }
     HRESULT STDMETHODCALLTYPE get_IsSelected(BOOL* value) override {
         if (value == nullptr) return E_POINTER;
@@ -950,8 +959,8 @@ size_t WindowsUiaTextRangeProvider::movePosition(const std::wstring& text,
             const size_t newline = text.find(L'\n', position);
             return newline == std::wstring::npos ? text.size() : newline + 1u;
         }
-        if (position > 0) --position;
-        const size_t newline = text.rfind(L'\n', position == 0 ? 0 : position - 1u);
+        if (position <= 1u) return 0u;
+        const size_t newline = text.rfind(L'\n', position - 2u);
         return newline == std::wstring::npos ? 0u : newline + 1u;
     }
     return direction > 0 ? text.size() : 0u;
@@ -992,11 +1001,11 @@ HRESULT STDMETHODCALLTYPE WindowsUiaTextRangeProvider::ExpandToEnclosingUnit(Tex
     if (unit == TextUnit_Character || unit == TextUnit_Format) {
         _start = floorGraphemeBoundary(node.text, _start);
         _end = nextGraphemeBoundary(node.text, _start);
-    } else if (unit == TextUnit_Word) {
-        _start = movePosition(node.text, _start, TextUnit_Word, -1);
-        _end = movePosition(node.text, _start, TextUnit_Word, 1);
-    } else if (unit == TextUnit_Line || unit == TextUnit_Paragraph) {
-        _start = movePosition(node.text, _start, unit, -1);
+    } else if (unit == TextUnit_Word || unit == TextUnit_Line || unit == TextUnit_Paragraph) {
+        // Backward movement is strict at unit boundaries. Start just inside
+        // the target unit so a range starting on its boundary stays there.
+        const size_t inside = _start < node.text.size() ? _start + 1u : _start;
+        _start = movePosition(node.text, inside, unit, -1);
         _end = movePosition(node.text, _start, unit, 1);
     } else {
         _start = 0;

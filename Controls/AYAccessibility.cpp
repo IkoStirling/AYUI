@@ -161,9 +161,19 @@ uint32_t inferStates(const Widget* widget, const UIManager& manager) {
         progress && progress->isIndeterminate()) {
         states |= AccessibilityState_Indeterminate;
     }
-    const auto b = widget->getWorldBounds();
+    auto b = widget->getWorldBounds();
+    if (dynamic_cast<const TileCell*>(widget)) {
+        if (const auto* view = dynamic_cast<const TileView*>(widget->getParent())) {
+            const auto clip = view->getClientRect();
+            b.minX = std::max(b.minX, clip.minX);
+            b.minY = std::max(b.minY, clip.minY);
+            b.maxX = std::min(b.maxX, clip.maxX);
+            b.maxY = std::min(b.maxY, clip.maxY);
+        }
+    }
     const auto viewport = manager.getClientSize();
-    if (b.maxX <= 0.0f || b.maxY <= 0.0f || b.minX >= viewport.x || b.minY >= viewport.y) {
+    if (b.maxX <= std::max(0.0f, b.minX) || b.maxY <= std::max(0.0f, b.minY)
+        || b.minX >= viewport.x || b.minY >= viewport.y) {
         states |= AccessibilityState_Offscreen;
     }
     return states;
@@ -175,7 +185,8 @@ uint32_t inferActions(const Widget* widget) {
         actions |= accessibilityActionMask(AccessibilityAction::Focus);
     }
     if (dynamic_cast<const TileCell*>(widget)) {
-        actions |= accessibilityActionMask(AccessibilityAction::Focus);
+        actions |= accessibilityActionMask(AccessibilityAction::Focus)
+                 | accessibilityActionMask(AccessibilityAction::AddToSelection);
     }
     if (dynamic_cast<const InteractiveWidget*>(widget)
         || dynamic_cast<const ComboBox*>(widget)) {

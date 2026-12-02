@@ -362,6 +362,7 @@ backing。Additive/Multiply/Screen 只改变 RGB blend 方程，alpha 一律独�
 - TabControl 切换或卸载活动页会释放该页内的焦点。重排时保留仍在挂接的活动页和焦点。
 - 用文件或 JSON 替换布局并清除焦点时，UIManager 结束宿主的文本编辑状态。
 - IME composition/commit 使用 UTF-8 字节输入，TextInput/TextArea 转换为平台 `wstring` 表示。
+- TextInput 插入后将光标置于合并字素末端，后续输入保留合并结果。
 - `UIEvent` 通过 `Widget::bubbleEvent` 向父树冒泡，handled 后停止。
 - DropdownManager 语义由 UIManager popup API 实现：同一窗口只保留当前活动 popup。
 - 多窗口宿主应为每个原生窗口维护对应 UIManager/窗口状态，不共享 focus 或 capture 指针。
@@ -397,6 +398,8 @@ TileView 统一持有 `infoStripHeight`、`cornerMarkerSize` 和 `thumbnailAspec
 vector path 绘制并位于预览之上，cell 的 focus/selection border 始终最后绘制。InfoStrip 按 Body
 命中；可见角标覆盖处也按 Body 命中，不增加专用 HitRegion。`resetPresentation()` 在每次 binder
 之前清空 InfoStrip、角标、缩略图、Badge、辅助文字及其余瞬态展示状态，防止池化复用串项。
+池项更换逻辑资产或数据源替换时分配新的无障碍 ID。全部落在 TileView 内容剪裁区外的池项报告
+Offscreen。扩展选择模式的无障碍追加操作保留现有选中项。
 
 TileView 的 cell pool 和 scrollbar 是运行时内部子节点，不写入 `children[]`。Serializer 持久化
 items、选择/焦点、网格尺寸、InfoStrip/角标/缩略图布局参数、overscan、drag 开关和 scroll offset；

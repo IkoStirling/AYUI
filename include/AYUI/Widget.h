@@ -833,6 +833,8 @@ public:
 protected:
     // Override in subclasses to implement specific rendering
     virtual void onRender(IRenderBackend& renderer) {}
+    /// Retire the semantic identity when a recycled widget represents a new item.
+    void renewAccessibilityId();
 
 protected:
     math::FVector2 _position;

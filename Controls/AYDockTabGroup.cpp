@@ -5,6 +5,7 @@
 #include "AYUI/IRenderBackend.h"
 #include "AYUI/SvgIcon.h"
 #include "AYUI/TextMeasure.h"
+#include "AYUI/UnicodeText.h"
 
 #include <algorithm>
 #include <cmath>
@@ -39,19 +40,20 @@ std::wstring ellipsizeTabTitle(const std::wstring& title,
         return {};
     }
 
+    const auto clusters = analyzeUnicodeText(title).clusters;
     size_t low = 0;
-    size_t high = title.size();
+    size_t high = clusters.size() - 1;
     while (low < high) {
         const size_t mid = low + (high - low + 1) / 2;
         const float prefixWidth = measurePrefixWidth(
-            title, mid, &renderer, kDockTabFontSize);
+            title, clusters[mid].textStart, &renderer, kDockTabFontSize);
         if (prefixWidth + ellipsisWidth <= availableWidth) {
             low = mid;
         } else {
             high = mid - 1;
         }
     }
-    return title.substr(0, low) + ellipsis;
+    return title.substr(0, clusters[low].textStart) + ellipsis;
 }
 
 } // namespace

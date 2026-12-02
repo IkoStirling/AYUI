@@ -53,6 +53,7 @@ enum class AccessibilityAction : uint8_t {
     Expand,
     Collapse,
     Dismiss,
+    AddToSelection,
 };
 
 enum class AccessibilityLiveSetting : uint8_t {

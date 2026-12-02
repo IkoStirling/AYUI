@@ -238,7 +238,9 @@ bool TextInput::replaceRange(size_t a, size_t b, const std::wstring& replacement
     if (candidate == _text) return false;
     pushUndo();
     _text = std::move(candidate);
-    _caret = a + accepted.size();
+    // An insertion can join a combining mark or regional indicator already
+    // present after the edit. Keep subsequent edits outside the merged cluster.
+    _caret = ceilGraphemeBoundary(_text, a + accepted.size());
     _selStart = _caret;
     _selEnd = _caret;
     if (_onTextChanged) {
