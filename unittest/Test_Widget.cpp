@@ -67,6 +67,38 @@ TEST_CASE(test_widget_tree) {
     destroyWidgetTree(root);
 }
 
+TEST_CASE(widget_reparenting_invalidates_cached_bounds_and_descendant_hits) {
+    Button nested;
+    CompoundWidget moving;
+    CompoundWidget original;
+    CompoundWidget destination;
+    original.setPosition({10.0f, 20.0f});
+    original.setSize({100.0f, 100.0f});
+    destination.setPosition({200.0f, 55.0f});
+    destination.setSize({100.0f, 100.0f});
+    moving.setPosition({7.0f, 9.0f});
+    moving.setSize({40.0f, 40.0f});
+    nested.setPosition({2.0f, 3.0f});
+    nested.setSize({15.0f, 15.0f});
+    moving.addChildExternal(&nested);
+
+    original.addChildExternal(&moving);
+    CHECK_FLOAT_EQ(moving.getWorldBounds().minX, 17.0f, 1e-5f);
+    CHECK_FLOAT_EQ(nested.getWorldBounds().minX, 19.0f, 1e-5f);
+    CHECK(original.hitTest({20.0f, 33.0f}) == &nested);
+
+    destination.addChild(&moving);
+    CHECK_FLOAT_EQ(moving.getWorldBounds().minX, 207.0f, 1e-5f);
+    CHECK_FLOAT_EQ(nested.getWorldBounds().minX, 209.0f, 1e-5f);
+    CHECK(destination.hitTest({210.0f, 68.0f}) == &nested);
+    CHECK(original.hitTest({20.0f, 33.0f}) == &original);
+
+    destination.removeChild(&moving);
+    CHECK_FLOAT_EQ(moving.getWorldBounds().minX, 7.0f, 1e-5f);
+    CHECK_FLOAT_EQ(nested.getWorldBounds().minX, 9.0f, 1e-5f);
+    CHECK(moving.hitTest({10.0f, 13.0f}) == &nested);
+}
+
 TEST_CASE(test_button_events) {
     Button* button = new Button();
     button->setSize(FVector2(100.0f, 32.0f));

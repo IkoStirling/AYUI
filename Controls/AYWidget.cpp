@@ -246,6 +246,7 @@ Widget::~Widget() {
         if (child) {
             child->_parent = nullptr;
             child->_externallyOwned = false;
+            child->invalidateWorldGeometryAfterParentChange();
         }
     }
     _children.clear();
@@ -273,6 +274,7 @@ void Widget::addChild(Widget* child) {
     child->_parent = this;
     child->_externallyOwned = false;
     _children.push_back(child);
+    child->invalidateWorldGeometryAfterParentChange();
     if (child->hasResponsiveLayoutRules()) {
         child->applyResponsiveLayout(_size);
     }
@@ -288,6 +290,7 @@ void Widget::addChildExternal(Widget* child) {
         child->_parent = this;
         child->_externallyOwned = true;
         _children.push_back(child);
+        child->invalidateWorldGeometryAfterParentChange();
         if (child->hasResponsiveLayoutRules()) {
             child->applyResponsiveLayout(_size);
         }
@@ -302,6 +305,7 @@ void Widget::removeChild(Widget* child) {
             child->_parent = nullptr;
             child->_externallyOwned = false;
             _children.erase(it);
+            child->invalidateWorldGeometryAfterParentChange();
             // Repaint the parent so the removed child's old pixels are
             // covered on the next frame.
             markDirty();
@@ -589,6 +593,12 @@ void Widget::updateWorldBounds() {
     // callers that want the cached path use _boundsCache directly.
     _boundsCache = _bounds;
     _boundsCacheDirty = false;
+}
+
+void Widget::invalidateWorldGeometryAfterParentChange() {
+    markBoundsDirty();
+    markDirty();
+    markDescendantsBoundsDirty();
 }
 
 void Widget::markDescendantsBoundsDirty() {

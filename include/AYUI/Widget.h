@@ -871,6 +871,7 @@ protected:
 
     void cancelOpacityAnimation(bool notify);
     void cancelPositionAnimation(bool notify);
+    void invalidateWorldGeometryAfterParentChange();
 
     std::string _styleId;
     std::string _id;
