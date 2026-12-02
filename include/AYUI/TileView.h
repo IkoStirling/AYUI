@@ -257,6 +257,7 @@ public:
     bool onMouseMove(const UIMouseEvent& e) override;
     bool onMouseButtonDown(const UIMouseEvent& e) override;
     bool onMouseButtonUp(const UIMouseEvent& e) override;
+    void onCaptureCancelled() override;
     bool onMouseWheel(const UIMouseWheelEvent& e) override;
     bool onKeyDown(int keyCode) override;
     void tick(float dt) override;
@@ -273,6 +274,8 @@ private:
     GridMetrics computeGridMetrics() const;
     int computePoolSize() const;
     int computeVisibleRows() const;
+    void clearClickTracking();
+    bool finishMarquee();
     void ensureBarCreated();
     void syncBarToOffset();
     void rebuildCellPool();

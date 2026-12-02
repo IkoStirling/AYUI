@@ -452,6 +452,64 @@ TEST_CASE(tileview_double_click_falls_back_to_item_activation) {
     CHECK(activated == 0);
 }
 
+TEST_CASE(tileview_refresh_restarts_click_tracking_and_cancel_keeps_marquee_selection) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(800.0f, 600.0f);
+    TileView view;
+    view.setPosition({20.0f, 20.0f});
+    view.setSize({220.0f, 170.0f});
+    view.setTileSize({60.0f, 50.0f});
+    view.setTileSpacing(10.0f);
+    view.setContentPadding(8.0f);
+    view.setSelectionMode(TileView::SelectionMode::Extended);
+    view.setItems({L"Original", L"B", L"C", L"D", L"E", L"F"});
+    ui.root()->addChildExternal(&view);
+    ui.layout();
+    int activations = 0;
+    view.setOnItemActivated([&](int) { ++activations; });
+    const auto clickFirst = [&] {
+        auto* cell = view.cellForLogicalIndex(0);
+        CHECK_NOT_NULL(cell);
+        if (!cell) return;
+        const auto bounds = cell->getWorldBounds();
+        const auto center = (bounds.getMin() + bounds.getMax()) * 0.5f;
+        ui.onMouseButtonDown(center.x, center.y, 0);
+        ui.onMouseButtonUp(center.x, center.y, 0);
+    };
+    clickFirst();
+    ui.update(0.08f);
+    view.setItems({L"Replacement", L"B", L"C", L"D", L"E", L"F"});
+    clickFirst();
+    CHECK(activations == 0);
+    clickFirst();
+    CHECK(activations == 1);
+
+    ui.onMouseButtonDown(234.0f, 125.0f, 0);
+    ui.onMouseMove(201.0f, 102.0f);
+    CHECK(view.isMarqueeSelecting());
+    const auto selection = view.getSelectedIndices();
+    CHECK(selection.size() == 1u);
+    ui.cancelCapture();
+    CHECK_FALSE(view.isMarqueeSelecting());
+    CHECK(view.getSelectedIndices() == selection);
+    ui.shutdown();
+}
+
+TEST_CASE(tileview_keeps_the_partial_bottom_row_with_zero_overscan) {
+    TileView view;
+    view.setPosition({300.0f, 30.0f});
+    view.setSize({80.0f, 100.0f});
+    view.setContentPadding(0.0f);
+    view.setTileSize({60.0f, 50.0f});
+    view.setTileSpacing(0.0f);
+    view.setOverscanRows(0);
+    view.setItems({L"One", L"Two", L"Three", L"Four"});
+    view.setScrollOffset({0.0f, 25.0f});
+    CHECK(view.indexAt({320.0f, 120.0f}) == 2);
+}
+
 TEST_CASE(tileview_drag_uses_selected_set_and_custom_payload) {
     UIManager manager;
     manager.initialize(nullptr);

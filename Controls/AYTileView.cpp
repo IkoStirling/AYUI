@@ -476,6 +476,8 @@ TileView::~TileView() {
 
 void TileView::setItems(const std::vector<std::wstring>& items) {
     _items = items;
+    clearClickTracking();
+    finishMarquee();
 
     std::vector<int> valid;
     valid.reserve(_selectedIndices.size());
@@ -505,11 +507,8 @@ void TileView::clearItems() {
     clearSelection();
     _focusedIndex = -1;
     _anchorIndex = -1;
-    _pressedCell = nullptr;
-    _pressedIndex = -1;
-    _marqueePending = false;
-    _marqueeActive = false;
-    _marqueeBaseIndices.clear();
+    clearClickTracking();
+    finishMarquee();
     _scrollState.clearMomentum();
     _scrollState.setScrollOffset(math::FVector2(0.0f, 0.0f));
     performLayout();
@@ -749,8 +748,10 @@ int TileView::computeVisibleRows() const {
 
 int TileView::computePoolSize() const {
     if (_items.empty() || _logicalRowCount <= 0) return 0;
+    // A fractional scroll may expose an extra row at the bottom even when
+    // optional overscan is disabled.
     const int poolRows = std::min(_logicalRowCount,
-        computeVisibleRows() + _overscanRows * 2);
+        computeVisibleRows() + std::max(1, _overscanRows * 2));
     const int slots = poolRows * std::max(1, _columnCount);
     return std::min(static_cast<int>(_items.size()), slots);
 }
@@ -1058,13 +1059,30 @@ bool TileView::onMouseButtonDown(const UIMouseEvent& e) {
 
 bool TileView::onMouseButtonUp(const UIMouseEvent& e) {
     if (e.mouseButton != 0) return false;
-    const bool wasSelecting = _marqueePending;
     if (_marqueeActive) updateMarqueeSelection(e.mousePos);
+    return finishMarquee() || getWorldBounds().contains(e.mousePos);
+}
+
+void TileView::onCaptureCancelled() {
+    if (!finishMarquee()) CompoundFocusableWidget::onCaptureCancelled();
+}
+
+bool TileView::finishMarquee() {
+    const bool wasSelecting = _marqueePending;
     _marqueePending = false;
     _marqueeActive = false;
     _marqueeBaseIndices.clear();
     if (wasSelecting) markDirty();
-    return wasSelecting || getWorldBounds().contains(e.mousePos);
+    return wasSelecting;
+}
+
+void TileView::clearClickTracking() {
+    _pressedCell = nullptr;
+    _pressedIndex = -1;
+    _deferPlainCollapse = false;
+    _lastClickIndex = -1;
+    _lastClickRegion = TileCell::HitRegion::None;
+    _doubleClickElapsed = -1.0f;
 }
 
 bool TileView::onMouseWheel(const UIMouseWheelEvent& e) {
