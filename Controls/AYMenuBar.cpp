@@ -196,7 +196,7 @@ MenuItem* MenuBar::findAccel(uint8_t mods, int keyCode) const {
         const size_t n = e.menu->getItemCount();
         for (size_t i = 0; i < n; ++i) {
             MenuItem* it = e.menu->getItem(static_cast<int>(i));
-            if (it == nullptr) continue;
+            if (it == nullptr || !it->isEnabled()) continue;
             if (it->getAccelKey() != 0 &&
                 it->getAccelKey() == keyCode &&
                 it->getAccelMods() == mods) {

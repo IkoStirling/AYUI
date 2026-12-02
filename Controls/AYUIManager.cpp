@@ -2518,9 +2518,13 @@ bool UIManager::onKeyDown(int keyCode) {
         return true;
     }
 
-    // Polish (P3): menu accelerator dispatch. Runs BEFORE the focused-
-    // widget path so Ctrl+S triggers Save even when focus is on a TextInput
-    // inside the same window — same behavior as every text editor IDE.
+    const bool textHistory = isTextEditing(_focusedWidget)
+        && (_modifiers & (1u << (UIKey_Control - UIKey_Shift))) != 0
+        && (_modifiers & (1u << (UIKey_Alt - UIKey_Shift))) == 0
+        && (keyCode == UIKey_Z || keyCode == UIKey_Y);
+    if (textHistory && _focusedWidget->onKeyDown(keyCode)) return true;
+
+    // Menu shortcuts such as Ctrl+S retain priority over ordinary widget keys.
     //
     // Mods/keyCode must match a MenuItem's parsed (mods, keyCode) for
     // ANY currently registered MenuBar. Because we iterate `_menuBars`
@@ -2598,7 +2602,7 @@ bool UIManager::onKeyDown(int keyCode) {
         return true;
     }
 
-    if (_focusedWidget == nullptr) return false;
+    if (_focusedWidget == nullptr || textHistory) return false;
     return _focusedWidget->onKeyDown(keyCode);
 }
 

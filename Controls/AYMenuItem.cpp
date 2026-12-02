@@ -246,6 +246,7 @@ float MenuItem::getLeadingIconSize() const {
 }
 
 bool MenuItem::handleClick() {
+    if (!isEnabled()) return false;
     // Settle popup/focus bookkeeping before invoking host code. Editor menu
     // actions can mutate scene and inspector state; doing that while the
     // popup is still active leaves UIManager routing input to a stale modal

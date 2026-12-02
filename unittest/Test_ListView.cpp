@@ -622,6 +622,29 @@ TEST_CASE(listview_replacing_items_clamps_offset_and_rebinds_visible_rows) {
     CHECK(hit != nullptr && hit != &list);
 }
 
+TEST_CASE(listview_draws_each_visible_row_once_per_frame) {
+    ListView list;
+    list.setPosition({0.0f, 0.0f});
+    list.setSize({160.0f, 90.0f});
+    list.setItems({L"First", L"Second"});
+    list.performLayout();
+    MockRenderer renderer;
+    for (int frame = 0; frame < 2; ++frame) {
+        renderer.beginFrame();
+        list.render(renderer);
+        unsigned firstCount = 0;
+        unsigned secondCount = 0;
+        for (const auto& call : renderer.getDrawCalls()) {
+            if (call.type == MockRenderer::DrawCall::Text) {
+                if (call.text == L"First") ++firstCount;
+                if (call.text == L"Second") ++secondCount;
+            }
+        }
+        CHECK(firstCount == 1u);
+        CHECK(secondCount == 1u);
+    }
+}
+
 // G1.10: Ctrl+A selects all (Extended mode); ignored in Single mode.
 TEST_CASE(listview_multi_select_ctrl_a_selects_all) {
     UIManager ui;

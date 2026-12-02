@@ -18,6 +18,7 @@
 #include "AYUI/MenuItem.h"
 #include "AYUI/UIManager.h"
 #include "AYUI/MockRenderer.h"
+#include "AYUI/TextInput.h"
 #include "AYUI/UIKeyCode.h"
 #include <string>
 
@@ -199,6 +200,47 @@ TEST_CASE(uimanager_dispatch_fires_on_activate_callback) {
     ui.onKeyUp(UIKey_Control);
     CHECK(activateCount == 2);
 
+    ui.shutdown();
+}
+
+TEST_CASE(uimanager_routes_text_history_before_menu_and_skips_disabled_commands) {
+    MockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+
+    MenuBar bar;
+    TextInput input;
+    ui.root()->addChildExternal(&bar);
+    ui.root()->addChildExternal(&input);
+    Menu* edit = bar.addMenu(L"Edit");
+    int menuUndo = 0;
+    int menuSave = 0;
+    auto* undo = edit->addItem(L"Undo", L"Ctrl+Z");
+    undo->setOnActivate([&] { ++menuUndo; });
+    edit->addItem(L"Save", L"Ctrl+S")->setOnActivate([&] { ++menuSave; });
+
+    ui.setFocus(&input);
+    input.setText(L"A");
+    input.onKeyDown(UIKey_End);
+    CHECK(ui.onTextInput(L'B'));
+    CHECK(input.getText() == L"AB");
+    ui.onKeyDown(UIKey_Control);
+    CHECK(ui.onKeyDown(UIKey_Z));
+    CHECK(input.getText() == L"A");
+    CHECK(menuUndo == 0);
+    CHECK(ui.onKeyDown(UIKey_Y));
+    CHECK(input.getText() == L"AB");
+    CHECK(ui.onKeyDown(UIKey_S));
+    CHECK(menuSave == 1);
+
+    ui.setFocus(nullptr);
+    undo->setEnabled(false);
+    CHECK_FALSE(ui.onKeyDown(UIKey_Z));
+    CHECK(menuUndo == 0);
+    undo->setEnabled(true);
+    CHECK(ui.onKeyDown(UIKey_Z));
+    CHECK(menuUndo == 1);
+    ui.onKeyUp(UIKey_Control);
     ui.shutdown();
 }
 

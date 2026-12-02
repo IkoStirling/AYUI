@@ -78,7 +78,7 @@ public:
     void closeOpenMenu();
 
     // Polish (P3): look up an accelerator in the registry. If a
-    // MenuItem in this MenuBar has a parsed (mods, key), returns it.
+    // Enabled MenuItem in this MenuBar has a parsed (mods, key), returns it.
     // Called by UIManager::onKeyDown at the top of dispatch — exposed
     // here so the registry stays co-located with its owner and not
     // smeared across UIManager.

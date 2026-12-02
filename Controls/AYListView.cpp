@@ -637,29 +637,13 @@ void ListView::onRender(IRenderBackend& renderer) {
     // B3: rounded fill matches the 2px rounded border.
     renderer.drawRoundedRect(listBounds, bg, 2.0f);
     renderer.drawBorderRect(bounds, border, bw, 2.0f);
-
-    // Clip rows to the list strip INTERSECTED with the active parent
-    // clip (pushClip nests via UIRenderBackend). Using getClientRect
-    // alone is correct for in-list fractional scroll; nesting is what
-    // keeps ListView from painting over Gallery page ScrollView chrome
-    // when only partially scrolled into view.
-    renderer.pushClip(listBounds);
-    for (Row* r : _rowPool) {
-        if (r != nullptr && r->isVisible()) {
-            r->render(renderer);
-        }
-    }
-    renderer.popClip();
-    if (_vbar != nullptr) _vbar->render(renderer);
 }
 
 void ListView::renderChildren(IRenderBackend& renderer) {
-    // PR-Container-Contract-Cut2: helper handles push/pop balance; vbar
-    // is excluded so it stays painted after popClip (in onRender above)
-    // rather than being clipped out by the cascade. Rows live in the
-    // pool, not as direct children, so they continue to render in the
-    // explicit loop inside onRender.
+    // Rows are registered as direct children when the pool is rebuilt.
+    // Draw them within the nested client clip and the bar outside it.
     compoundDescendClippedRender(this, renderer, {_vbar});
+    if (_vbar != nullptr) _vbar->render(renderer);
 }
 
 Widget* ListView::hitTest(const math::FVector2& worldPos) {
