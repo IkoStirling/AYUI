@@ -33,6 +33,8 @@
 #include "AYUI/UIManager.h"
 #include "AYUI/Widget.h"
 
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -977,6 +979,46 @@ TEST_CASE(validation_reports_animation_target_key_and_layout_conflicts) {
     CHECK(layoutConflict == 1u);
     CHECK(validation.hasErrors());
     root.removeChild(&anchored);
+}
+
+TEST_CASE(external_component_library_read_failure_does_not_discard_entries) {
+    ayt::test::ScratchDirectory scratch("layout-component-read-failure");
+    const auto path = scratch.path() / "components.json";
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    Panel chrome;
+    auto* canvasHost = new Panel();
+    canvasHost->setId("canvas_host");
+    chrome.addChild(canvasHost);
+
+    LayoutEditorSession session;
+    const bool attached = session.attach(ui, &chrome);
+    CHECK(attached);
+    if (!attached) return;
+    session.setExternalComponentLibraryPath(path.string());
+    CHECK(session.refreshExternalComponentLibrary());
+    session.addWidget("Button");
+    CHECK(session.defineExternalComponent("first", "First", "Common"));
+    CHECK(session.defineExternalComponent("second", "Second", "Common"));
+    const auto saved = session.externalComponentLibrary().serialize(false);
+
+    std::ofstream(path, std::ios::trunc).close();
+    CHECK_FALSE(session.refreshExternalComponentLibrary());
+    CHECK_INT_EQ(session.externalComponentLibrary().size(), 2u);
+    CHECK_FALSE(session.defineExternalComponent("third", "Third", "Common"));
+    CHECK_FALSE(session.removeExternalComponent("first"));
+    CHECK_INT_EQ(std::filesystem::file_size(path), 0u);
+
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << saved;
+    CHECK(session.defineExternalComponent("third", "Third", "Common"));
+    CHECK(session.refreshExternalComponentLibrary());
+    CHECK_INT_EQ(session.externalComponentLibrary().size(), 3u);
+    CHECK(session.externalComponentLibrary().find("first") != nullptr);
+    CHECK(session.externalComponentLibrary().find("second") != nullptr);
+    CHECK(session.externalComponentLibrary().find("third") != nullptr);
+    session.detach();
+    ui.shutdown();
 }
 
 TEST_CASE(external_component_library_roundtrips_and_expands_widgets) {

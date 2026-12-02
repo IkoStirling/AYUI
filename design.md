@@ -984,6 +984,7 @@ Signal 与 Layout Reference，并复用原子多文件事务。Apply 前要求�
 外部组件库随后升级到 `AYUIComponentLibrary` v2：定义保留展开式 Widget JSON，同时携带显示名、
 说明、分类和规范化标签；Designer 提供搜索、分类过滤和键盘激活插入。v1 读取兼容、写出统一为 v2，
 运行时仍不解析组件库，也不引入链接实例或隐式依赖。
+库文件缺失时可新建空库。已有文件读取或解析失败时保留上一次成功加载的内容，新增或移除前复查文件。
 
 Authoring Quality 的层级导航使用 Session 本地投影，不改变 authored tree：搜索同时匹配 Widget ID、
 注册类型和显示名，命中项保留祖先上下文，并持续保留当前 selection/Inspector。摘要显示匹配数、

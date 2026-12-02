@@ -403,6 +403,7 @@ Handler 及其接受的 Widget event 类型，并在 Event Trigger Graph 中显�
 
 项目级复用使用独立、版本化的 `AYUIComponentLibrary` 文件；它保存可命名/分类的 Widget 子树，
 可跨布局文档插入，实例化时立即展开并重建 ID，因此运行时不依赖组件库且各实例可独立修改。
+已有库读取失败时保留最近成功加载的组件，并暂停新增和移除，直到库可再次读取。
 v2 目录为每个组件增加显示名、说明和去重标签，Designer 可按全文或标签搜索、按分类过滤，并以
 Enter/激活快速插入；v1 库可无迁移读取，下一次保存升级为 v2。文档内 reusable block 继续用于
 单文件局部模板，两种作用域不会混写。Theme authoring model 保留未知

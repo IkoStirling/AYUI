@@ -195,6 +195,7 @@ public:
     const std::string& externalComponentLibraryPath() const {
         return _externalComponentLibraryPath;
     }
+    /// Treats a missing library as empty and preserves the last loaded library on read or parse failure.
     bool refreshExternalComponentLibrary();
     bool defineExternalComponent(const std::string& id,
                                  const std::string& displayName,

@@ -1060,6 +1060,7 @@ bool LayoutEditorSession::removeReusableBlock(const std::string& name) {
 void LayoutEditorSession::setExternalComponentLibraryPath(std::string path) {
     if (_externalComponentLibraryPath == path) return;
     _externalComponentLibraryPath = std::move(path);
+    _externalComponentLibrary.clear();
     refreshExternalComponentLibrary();
 }
 
@@ -1070,15 +1071,20 @@ void LayoutEditorSession::setProjectRefactorKinds(
 }
 
 bool LayoutEditorSession::refreshExternalComponentLibrary() {
-    _externalComponentLibrary.clear();
-    if (_externalComponentLibraryPath.empty()) {
+    std::error_code pathError;
+    const auto status = std::filesystem::symlink_status(_externalComponentLibraryPath, pathError);
+    if (_externalComponentLibraryPath.empty()
+        || status.type() == std::filesystem::file_type::not_found) {
+        _externalComponentLibrary.clear();
         syncExternalComponentEditor();
         return true;
     }
-    const std::string encoded = readFileToString(_externalComponentLibraryPath);
+    const std::string encoded = pathError ? std::string{} :
+        readFileToString(_externalComponentLibraryPath);
     if (encoded.empty()) {
+        setStatus(L"Project component library could not be read");
         syncExternalComponentEditor();
-        return true;
+        return false;
     }
     std::string error;
     if (!_externalComponentLibrary.deserialize(encoded, &error)) {
@@ -1111,6 +1117,7 @@ bool LayoutEditorSession::defineExternalComponent(
         setStatus(L"Select exactly one Widget to create a project component");
         return false;
     }
+    if (!refreshExternalComponentLibrary()) return false;
     LayoutComponentLibrary updated = _externalComponentLibrary;
     std::string error;
     if (!updated.define(id, displayName, category, _selected, &error,
@@ -1157,6 +1164,7 @@ bool LayoutEditorSession::insertExternalComponent(const std::string& id) {
 }
 
 bool LayoutEditorSession::removeExternalComponent(const std::string& id) {
+    if (!refreshExternalComponentLibrary()) return false;
     LayoutComponentLibrary updated = _externalComponentLibrary;
     if (!updated.remove(id)) return false;
     const LayoutComponentLibrary previous = _externalComponentLibrary;
