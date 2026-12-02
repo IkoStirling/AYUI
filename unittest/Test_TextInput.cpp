@@ -1,6 +1,7 @@
 #include "AYTest.h"
 #include "AYUI/TextInput.h"
 #include "AYUI/UIManager.h"
+#include "AYDevice/InputTypes.h"
 #include "AYUI/WidgetFactory.h"
 #include "AYUI/WidgetSerializer.h"
 #include <cstdio>
@@ -26,6 +27,23 @@ TEST_CASE(textinput_initial_state) {
     CHECK(ti.getCursorHint() == UiCursorHint::Beam);
     CHECK_FALSE(ti.isReadOnly());
     CHECK_FALSE(ti.isPasswordMode());
+}
+
+TEST_CASE(textinput_submits_from_main_and_keypad_enter) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    TextInput input;
+    ui.root()->addChildExternal(&input);
+    ui.setFocus(&input);
+    input.setText(L"entry");
+    std::vector<std::wstring> submissions;
+    input.setOnSubmit([&](const auto& text) { submissions.push_back(text); });
+    CHECK(ui.onDeviceKeyDown(ayt::device::KeyCode::Enter));
+    CHECK(ui.onDeviceKeyDown(ayt::device::KeyCode::KpEnter));
+    const std::vector<std::wstring> expected{L"entry", L"entry"};
+    CHECK(submissions == expected);
+    ui.shutdown();
 }
 
 // C-3: insertChar at caret 0 appends text. Caret advances to one past

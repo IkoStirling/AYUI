@@ -104,8 +104,8 @@ Widget* DockOverlay::hitTest(const math::FVector2& worldPos) {
     const std::vector<Widget*>& kids = getChildren();
     for (auto it = kids.rbegin(); it != kids.rend(); ++it) {
         Widget* w = *it;
-        if (w && w->isVisible() && w->hitTest(worldPos)) {
-            return w;
+        if (w && w->isVisible()) {
+            if (Widget* hit = w->hitTest(worldPos)) return hit;
         }
     }
     // Pass-through — caller (UIManager::pickTopmostWidget's parent-

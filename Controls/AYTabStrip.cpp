@@ -267,13 +267,15 @@ void TabStrip::onRender(IRenderBackend& renderer) {
     if (active == nullptr) return;
     const math::FVector2 r = resolveIndicatorRect(indicatorTargetRect());
     const float thickness = 2.0f;
-    const float bottom = active->getWorldBounds().maxY;
-    renderer.drawRect(
-        math::FRectangle(r.x,
-                         bottom - thickness,
-                         r.x + r.y,
-                         bottom),
-        resolveAccentColor(1.0f));
+    const math::FRectangle bounds = getWorldBounds();
+    const float bottom = std::min(active->getWorldBounds().maxY, bounds.maxY);
+    const math::FRectangle visibleIndicator(
+        std::max(r.x, bounds.minX), std::max(bottom - thickness, bounds.minY),
+        std::min(r.x + r.y, bounds.maxX), bottom);
+    if (visibleIndicator.maxX > visibleIndicator.minX
+        && visibleIndicator.maxY > visibleIndicator.minY) {
+        renderer.drawRect(visibleIndicator, resolveAccentColor(1.0f));
+    }
 }
 
 bool TabStrip::onKeyDown(int keyCode) {

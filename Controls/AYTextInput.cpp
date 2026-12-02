@@ -537,6 +537,7 @@ bool TextInput::onKeyDown(int keyCode) {
         }
         break;
     case UIKey_Enter:
+    case UIKey_KpEnter:
         if (_onSubmit) _onSubmit(_text);
         break;
     case UIKey_Tab:

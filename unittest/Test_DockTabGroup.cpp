@@ -354,6 +354,30 @@ TEST_CASE(test_tab_group_close_x_fires_callback) {
     CHECK(closed == group.getTab(0));
 }
 
+TEST_CASE(narrow_dock_tab_title_remains_separate_from_its_close_target) {
+    DockTabGroup tabs;
+    tabs.setSize({160.0f, 180.0f});
+    for (int index = 0; index < 8; ++index) {
+        auto tab = makeCard(std::to_string(index));
+        tab->setFloatable(false);
+        tabs.addTab(tab.release());
+    }
+    tabs.activateTab(0);
+    int closes = 0;
+    tabs.setOnCloseTab([&](DockCard*) { ++closes; });
+    const auto bounds = tabs.getTabRectWorld(0);
+    const float y = (bounds.minY + bounds.maxY) * 0.5f;
+    const auto click = [&](float x) {
+        const UIMouseEvent event(FVector2(x, y), 0);
+        tabs.onMouseButtonDown(event);
+        tabs.onMouseButtonUp(event);
+    };
+    click(bounds.minX + 2.0f);
+    CHECK(closes == 0);
+    click(bounds.maxX - 2.0f);
+    CHECK(closes == 1);
+}
+
 TEST_CASE(test_tab_group_paints_close_only_for_active_tab) {
     MockRenderer renderer;
     DockTabGroup group;

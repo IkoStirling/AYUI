@@ -111,6 +111,32 @@ TEST_CASE(tabstrip_render_emits_underline_for_selected) {
     CHECK(underlineHits >= 1);
 }
 
+TEST_CASE(tabstrip_selection_indicator_stays_within_its_scrolled_bounds) {
+    TabStrip strip;
+    strip.setPosition({300.0f, 0.0f});
+    strip.setSize({100.0f, 28.0f});
+    strip.setIndicatorTweenMs(0.0f);
+    for (int index = 0; index < 5; ++index) strip.addTab(L"Wide tab");
+    strip.setSelectedIndex(0);
+    strip.performLayout();
+    MockRenderer renderer;
+    strip.render(renderer);
+    const auto isIndicator = [](const auto& call) {
+        return call.type == MockRenderer::DrawCall::Rect
+            && std::abs(call.color.x - 0.18f) < 1e-3f
+            && std::abs(call.color.y - 0.45f) < 1e-3f
+            && std::abs(call.color.z - 0.78f) < 1e-3f;
+    };
+    CHECK(std::any_of(renderer.getDrawCalls().begin(), renderer.getDrawCalls().end(),
+                      isIndicator));
+
+    strip.setScrollOffset(strip.getMaxScrollOffset());
+    renderer.beginFrame();
+    strip.render(renderer);
+    CHECK(std::none_of(renderer.getDrawCalls().begin(), renderer.getDrawCalls().end(),
+                       isIndicator));
+}
+
 TEST_CASE(tabstrip_layout_lays_out_left_to_right) {
     // Verify that after layout, the per-tab buttons are positioned left-to-
     // right with strictly increasing X coordinates. Width respects the

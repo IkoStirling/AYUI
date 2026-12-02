@@ -24,6 +24,7 @@
 
 #include "AYTest.h"
 #include "AYUI/UIManager.h"
+#include "AYUI/Button.h"
 #include "AYUI/DockArea.h"
 #include "AYUI/DockCard.h"
 #include "AYUI/DockOverlay.h"
@@ -339,6 +340,33 @@ TEST_CASE(test_overlay_hit_test_passthrough_when_empty) {
 
     // Inside overlay bounds but NOT on the card → pass-through nullptr.
     CHECK(overlay->hitTest(FVector2(700.0f, 500.0f)) == nullptr);
+}
+
+TEST_CASE(dock_overlay_routes_clicks_to_floating_card_content) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(800.0f, 600.0f);
+    auto* overlay = new DockOverlay();
+    overlay->setSize({800.0f, 600.0f});
+    ui.root()->addChild(overlay);
+    auto* card = new DockCard();
+    card->setPosition({100.0f, 100.0f});
+    card->setSize({160.0f, 100.0f});
+    auto* button = new Button();
+    int clicks = 0;
+    button->setOnClicked([&] { ++clicks; });
+    card->setContent(button);
+    overlay->addFloatingCard(card);
+    card->performLayout();
+
+    const auto bounds = button->getWorldBounds();
+    const auto point = (bounds.getMin() + bounds.getMax()) * 0.5f;
+    CHECK(overlay->hitTest(point) == button);
+    ui.onMouseButtonDown(point.x, point.y, 0);
+    ui.onMouseButtonUp(point.x, point.y, 0);
+    CHECK(clicks == 1);
+    ui.shutdown();
 }
 
 // -------------------------------------------------------------------------

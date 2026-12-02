@@ -233,7 +233,9 @@ math::FRectangle DockTabGroup::getTabRectWorld(size_t index) const {
 math::FRectangle DockTabGroup::closeRectWorld(size_t index) const {
     const math::FRectangle tab = getTabRectWorld(index);
     constexpr float kCloseButtonWidth = 22.0f;
-    return math::FRectangle(tab.maxX - kCloseButtonWidth, tab.minY,
+    const float closeWidth = std::min(kCloseButtonWidth,
+        std::max(0.0f, tab.maxX - tab.minX) * 0.5f);
+    return math::FRectangle(tab.maxX - closeWidth, tab.minY,
                             tab.maxX, tab.maxY);
 }
 
