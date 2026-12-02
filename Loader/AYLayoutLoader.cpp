@@ -1001,6 +1001,12 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
         widget->setResponsiveLayoutRules(std::move(rules));
     }
 
+    // Saved coordinates can also describe layout-managed geometry.
+    if (j.contains("layoutPositionManaged"))
+        widget->setLayoutPositionManaged(j["layoutPositionManaged"].get<bool>());
+    if (j.contains("layoutSizeManaged"))
+        widget->setLayoutSizeManaged(j["layoutSizeManaged"].get<bool>());
+
     // Visible
     widget->setVisible(j.value("visible", true));
     if (j.contains("opacity")) {
@@ -1037,6 +1043,7 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
         ? AccessibilityLiveSetting::Assertive
         : (accessibilityLive == "polite" ? AccessibilityLiveSetting::Polite
                                           : AccessibilityLiveSetting::Off));
+    widgetFields::readAccessibilityRole(j, *widget);
     if (j.contains("accessibilityLabel")
         || j.contains("accessibilityLabelKey")) {
         widget->setAccessibilityLabel(resolveLocalizedString(
@@ -1058,6 +1065,7 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
     if (!style.empty()) {
         widget->setStyleId(style);
     }
+    widgetFields::readStyleOverrides(j, *widget);
 
     // Declarative interaction metadata is retained even when the current
     // host has not registered a controller. This is essential for editor

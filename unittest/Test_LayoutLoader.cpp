@@ -246,6 +246,43 @@ TEST_CASE(layout_round_trip_keeps_toolbar_items_and_status_panels) {
     destroyWidgetTree(runtime);
 }
 
+TEST_CASE(layout_round_trip_keeps_style_role_and_managed_tab_page) {
+    auto* tabs = new TabControl();
+    tabs->setSize({240.0f, 150.0f});
+    auto* page = new Panel();
+    page->setId("responsive_page");
+    page->setLayoutPositionManaged(true);
+    page->setLayoutSizeManaged(true);
+    page->setAccessibilityRole(AccessibilityRole::Dialog);
+    page->setStyleTokenOverride("color.bg.surface", {1.0f, 0.0f, 0.0f, 1.0f});
+    tabs->addTabOwned(L"Page", page);
+    tabs->performLayout();
+    const auto originalWidth = page->getWidth();
+    const auto document = WidgetSerializer::serializeWidget(tabs);
+    destroyWidgetTree(tabs);
+
+    UILayoutLoader loader;
+    auto* root = loader.loadFromString(document);
+    auto* restoredTabs = dynamic_cast<TabControl*>(root);
+    auto* restoredPage = loader.findWidgetById("responsive_page");
+    CHECK_NOT_NULL(restoredTabs);
+    CHECK_NOT_NULL(restoredPage);
+    if (restoredTabs && restoredPage) {
+        CHECK(restoredPage->isLayoutPositionManaged());
+        CHECK(restoredPage->isLayoutSizeManaged());
+        CHECK(restoredPage->hasExplicitAccessibilityRole());
+        CHECK(restoredPage->getAccessibilityRole() == AccessibilityRole::Dialog);
+        const auto& overrides = restoredPage->getStyleTokenOverrides();
+        const auto found = overrides.find("color.bg.surface");
+        CHECK(found != overrides.end());
+        if (found != overrides.end()) CHECK_FLOAT_EQ(found->second.x, 1.0f, 1e-5f);
+        restoredTabs->setSize({420.0f, 230.0f});
+        restoredTabs->performLayout();
+        CHECK(restoredPage->getWidth() > originalWidth);
+    }
+    destroyWidgetTree(root);
+}
+
 TEST_CASE(test_layout_loader_button) {
     UILayoutLoader loader;
 

@@ -3,12 +3,41 @@
 #include "AYUI/ColorPicker.h"
 #include "AYUI/ScrollBar.h"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace ayt::ui::widgetFields {
+
+inline void readAccessibilityRole(const nlohmann::json& value, Widget& widget) {
+    const auto roleName = value.find("accessibilityRole");
+    AccessibilityRole role;
+    if (roleName != value.end() && roleName->is_string()
+        && accessibilityRoleFromName(roleName->get<std::string>(), role)) {
+        widget.setAccessibilityRole(role);
+    }
+}
+
+inline void readStyleOverrides(const nlohmann::json& value, Widget& widget) {
+    const auto overrides = value.find("styleOverrides");
+    if (overrides == value.end()) return;
+    if (overrides->is_array()) {
+        widget.clearStyleTokenOverrides();
+    } else if (overrides->is_object()) {
+        for (auto it = overrides->begin(); it != overrides->end(); ++it) {
+            const auto& channels = it.value();
+            if (channels.is_array() && channels.size() == 4u
+                && std::all_of(channels.begin(), channels.end(),
+                    [](const auto& channel) { return channel.is_number(); })) {
+                widget.setStyleTokenOverride(it.key(), {
+                    channels[0].get<float>(), channels[1].get<float>(),
+                    channels[2].get<float>(), channels[3].get<float>()});
+            }
+        }
+    }
+}
 
 template<class WidgetType>
 void readValueRange(const nlohmann::json& value, WidgetType& widget) {
