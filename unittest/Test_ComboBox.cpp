@@ -678,22 +678,48 @@ TEST_CASE(combobox_typeahead_repeat_letter_cycles) {
 }
 
 // PR-C2.3 — multi-letter prefix within timeout extends the match
-// (typing "ap" should land on "apple"/"apricot", not "banana").
+// ("ap" cycles from "apple" to "apricot", skipping the single-letter "pear").
 TEST_CASE(combobox_typeahead_multi_letter_within_timeout) {
     MockRenderer backend;
     UIManager ui;
     ui.initialize(&backend);
 
     ComboBox cb;
-    cb.setItems({L"apple", L"apricot", L"banana", L"cherry"});
+    cb.setItems({L"apple", L"apricot", L"pear"});
     cb.setSize(FVector2(160.0f, 28.0f));
     cb.setPosition(FVector2(0.0f, 0.0f));
     ui.root()->addChildExternal(&cb);
 
-    cb.onKeyDown(UIKey_A);   // → apple
-    cb.onKeyDown(UIKey_P);   // extend to "ap" — still apple
+    ui.setFocus(&cb);
+    CHECK(ui.onKeyDown(UIKey_A));
     CHECK(cb.getSelectedIndex() == 0);
+    CHECK(ui.onKeyDown(UIKey_P));
+    CHECK(cb.getSelectedIndex() == 1);
 
+    ui.shutdown();
+}
+
+TEST_CASE(combobox_disabling_focused_widget_ignores_navigation_and_typeahead) {
+    MockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+
+    ComboBox cb;
+    cb.setItems({L"Alpha", L"Gamma", L"Pear"});
+    cb.setSelectedIndex(0);
+    ui.root()->addChildExternal(&cb);
+    ui.setFocus(&cb);
+    cb.setEnabled(false);
+    CHECK_FALSE(ui.onKeyDown(UIKey_Down));
+    CHECK_FALSE(ui.onKeyDown(UIKey_P));
+    CHECK_FALSE(ui.onKeyDown(UIKey_Enter));
+    CHECK(cb.getSelectedIndex() == 0);
+    CHECK_FALSE(cb.isPopupOpen());
+
+    cb.setEnabled(true);
+    CHECK(ui.onKeyDown(UIKey_P));
+    CHECK(cb.getSelectedIndex() == 2);
+    CHECK(cb.isPopupOpen());
     ui.shutdown();
 }
 

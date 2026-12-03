@@ -33,7 +33,7 @@ public:
     ComboBox();
     ~ComboBox() override;
 
-    // Enable / disable click + popup. ComboBox is a CompoundWidget (not
+    // Enable / disable user input and popup. ComboBox is a CompoundWidget (not
     // InteractiveWidget) because it hosts the popup ListView as a child —
     // so we maintain a simple enabled flag here rather than inheriting
     // the whole InteractiveWidget state machine.
@@ -50,6 +50,7 @@ public:
     const std::vector<std::wstring>& getItemsRef() const { return _items; }
 
     int  getSelectedIndex() const { return _selectedIndex; }
+    // A host selection starts a new typeahead query on the next letter.
     void setSelectedIndex(int index);
     // Host-driven selection that follows the same notification contract as a
     // committed popup row. Plain setSelectedIndex remains the silent model
@@ -132,6 +133,7 @@ protected:
 
 private:
     void ensurePopupCreated();
+    void applySelectedIndex(int index);
     void syncPopupSelection();
     math::FRectangle computePopupBounds() const;
 

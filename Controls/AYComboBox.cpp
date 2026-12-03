@@ -58,11 +58,15 @@ ComboBox::~ComboBox() {
 void ComboBox::setEnabled(bool enabled) {
     if (_enabled == enabled) return;
     _enabled = enabled;
-    if (!enabled && _popupOpen) closePopup();
+    if (!enabled) {
+        _typeaheadBuffer.clear();
+        if (_popupOpen) closePopup();
+    }
     markDirty();
 }
 
 void ComboBox::setItems(const std::vector<std::wstring>& items) {
+    _typeaheadBuffer.clear();
     _items = items;
     if (_selectedIndex >= static_cast<int>(_items.size())) {
         _selectedIndex = -1;
@@ -90,6 +94,7 @@ void ComboBox::addItem(const std::wstring& item) {
 }
 
 void ComboBox::clearItems() {
+    _typeaheadBuffer.clear();
     _items.clear();
     _selectedIndex = -1;
     ensurePopupCreated();
@@ -108,13 +113,14 @@ const std::wstring& ComboBox::getItem(size_t index) const {
 }
 
 void ComboBox::setSelectedIndex(int index) {
+    _typeaheadBuffer.clear();
+    applySelectedIndex(index);
+}
+
+void ComboBox::applySelectedIndex(int index) {
     int clamped = index;
     if (clamped < -1) clamped = -1;
     if (clamped >= static_cast<int>(_items.size())) clamped = -1;
-    // PR-C2 — programmatic selection also invalidates the typeahead
-    // buffer because the user (or host) has committed to a value. The
-    // next letter starts a fresh prefix.
-    _typeaheadBuffer.clear();
     _selectedIndex = clamped;
     if (_display != nullptr) {
         _display->setText(
@@ -411,6 +417,7 @@ bool ComboBox::onMouseButtonDown(const UIMouseEvent& e) {
 }
 
 bool ComboBox::onKeyDown(int keyCode) {
+    if (!_enabled || _items.empty()) return false;
     // ComboBox owns ALL its keys — does NOT delegate to the popup
     // ListView. See DECISION 3 in the header note for the state table.
     //
@@ -422,7 +429,6 @@ bool ComboBox::onKeyDown(int keyCode) {
     // timer is reset so the next letter within kTypeaheadTimeout
     // extends the prefix; after the timeout the buffer clears.
 
-    if (_items.empty()) return false;
     const int n = static_cast<int>(_items.size());
 
     // PR-C2 — typeahead: A-Z (case-insensitive). Each match is a single
@@ -452,7 +458,7 @@ bool ComboBox::onKeyDown(int keyCode) {
         // Match found — jump there silently (no popup close + no
         // _onSelectionChanged fire, matching the arrow-key path).
         _silentPopupSync = true;
-        setSelectedIndex(match);
+        applySelectedIndex(match);
         if (_popup != nullptr) {
             _popup->setSelectedIndex(match);
             _popup->scrollToIndex(match);

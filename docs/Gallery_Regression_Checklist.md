@@ -43,7 +43,8 @@
 | S1 | 拖主滚动条到中段 / 触控板两指滚 | 内容裁在视口内；thumb 跟手 | 点到的是画面上看到的控件，不是旧坐标 | ☐ PASS / ☐ FAIL | ____-__-__ | 可选：`AYUI_TRACE_INPUT=1` 看 stderr `isCompound=1`。UT 已 PASS；2026-08-07 后 raw-input wheel bridge 已合，待真跑闭环 |
 | S2 | ListView：拖垂直条到底 / 滚轮连滚 5 下 | 行跟着滚；thumb 跟手 | 点中的是当前可见行 | ☐ PASS / ☐ FAIL | ____-__-__ | 物理鼠标与触控板路径都应可用 |
 | S3 | Menu：连按 A→B | 高亮跳到第一个以 B 开头的项 | Enter 激活当前高亮 | ☐ PASS / ☐ FAIL | ____-__-__ | 2026-08-07 已 FIX（`9a0b461`）；本轮重确认 |
-| S4 | ComboBox：键入 `ap` | typeahead 匹配 + 弹层打开 | 弹层不被父级裁切；点外部关闭 | ☐ PASS / ☐ FAIL | ____-__-__ | |
+| S4 | ComboBox：连续键入 `ap` | 在超时期限内按完整前缀匹配并打开弹层 | 弹层不被父级裁切；点外部关闭 | ☐ PASS / ☐ FAIL | ____-__-__ | |
+| S4 | 禁用已聚焦的 ComboBox，再按方向键或输入字母 | 选中项保持原值，弹层保持关闭 | 重新启用后可继续键盘操作 | ☐ PASS / ☐ FAIL | ____-__-__ | |
 | S5 | Window：拖标题中段 / 顶缘 4px / 四角 | 光标 = move / ns-resize / nwse-resize | 正文跟 resize；松开后稳定 | ☐ PASS / ☐ FAIL | ____-__-__ | |
 | S6 | Tooltip：显页 hover → 切隐页 → 切回 → 再 hover | 隐页不弹 tip；显页重新计时 | 不会立刻弹旧 tip | ☐ PASS / ☐ FAIL | ____-__-__ | |
 | S7 | 鼠标在内层 ListView 行上滚轮 | 内层滚；外层 ScrollView 不动 | 内层吃掉滚轮 | ☐ PASS / ☐ FAIL | ____-__-__ | |
