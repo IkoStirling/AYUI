@@ -36,6 +36,26 @@ using namespace ui_asset_collector_test;
 
 TEST_SUITE(AYUI_ModuleAssetCollector)
 
+TEST_CASE(ui_module_resolves_explicit_theme_parent_and_keeps_each_consumer) {
+    TemporaryContentRoot content;
+    content.write("UI/base.theme.json", R"({"tokens":{}})");
+    content.write("UI/first.theme.json", R"({"extends":"ThemeBase"})");
+    content.write("UI/second.theme.json", R"({"extends":"ThemeBase"})");
+    UIAssetCollectionRequest request;
+    request.contentRoot = content.path.string();
+    request.entryThemes = {{"AFirst", "UI/first.theme.json"},
+        {"ZSecond", "UI/second.theme.json"}, {"ThemeBase", "UI/base.theme.json"}};
+    const auto result = UIAssetCollector().collect(request);
+    CHECK(result.ready());
+    CHECK(result.assets.size() == 3u);
+    for (const auto& asset : result.assets) {
+        if (asset.packageKey != "ThemeBase") continue;
+        CHECK(asset.sourceAsset == "UI/base.theme.json");
+        const std::vector<std::string> expected{"$entry", "AFirst@extends", "ZSecond@extends"};
+        CHECK(asset.consumers == expected);
+    }
+}
+
 TEST_CASE(ui_module_collects_nested_layout_assets_without_central_field_list) {
     TemporaryContentRoot content;
     content.write("Textures/hero.png", "texture");

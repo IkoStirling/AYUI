@@ -752,7 +752,8 @@ StyleSheet 和可选 Controller contract；输出是稳定排序、按 kind/key 
 `AYUIPackaging`：上层 package graph 只传入根 `*.ui.json`、项目 Theme 根和 content root，AYUI-owned
 `UIAssetCollector` 自己解析 Layout/Theme JSON、递归识别内建 `Image.textureName`、沿 Theme `extends`
 链收集父主题、执行 package key/Theme 名到源文件的可选映射，并返回稳定排序的
-`AYUIModulePackageContribution` v1。贡献项区分运行时 package key 与
+`AYUIModulePackageContribution` v1。显式主题条目可直接解析继承链中的同名父主题，清单保留每个入口
+和子主题的引用。贡献项区分运行时 package key 与
 content-relative source asset，按 `(kind, packageKey)` 去重并保留 consumer，绝对路径、URI、越界路径、
 缺失文件、非法 JSON/Layout 和错误资源字段都产生发布阻断。该目标仅依赖 JSON/标准库，不链接 AYUI
 Widget runtime、AYRenderer 或 Designer；它不扫描 Flow/Scene，也不写 package。未来公共 coordinator

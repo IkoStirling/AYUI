@@ -345,6 +345,15 @@ UIAssetCollectionResult UIAssetCollector::collect(
         }
     }
 
+    std::vector<UIAssetCollectionRequest::ThemeEntry> themeEntries = request.entryThemes;
+    std::sort(themeEntries.begin(), themeEntries.end(), [](const auto& left, const auto& right) {
+        if (left.name != right.name) return left.name < right.name;
+        return left.sourceAsset < right.sourceAsset;
+    });
+    std::map<std::string, std::string, std::less<>> explicitThemeSources;
+    for (const auto& theme : themeEntries) {
+        if (!theme.sourceAsset.empty()) explicitThemeSources.try_emplace(theme.name, theme.sourceAsset);
+    }
     std::map<std::string, int, std::less<>> themeVisitState;
     std::function<void(const std::string&, const std::string&,
                        const std::string&)> collectTheme;
@@ -374,7 +383,12 @@ UIAssetCollectionResult UIAssetCollector::collect(
                 "Theme inheritance contains a cycle through this name.");
             return;
         }
-        if (state == 2) return;
+        if (state == 2) {
+            if (existing != closure.end()) {
+                contribute(UIAssetKind::Theme, name, existing->second.sourceAsset, consumer);
+            }
+            return;
+        }
         themeVisitState[name] = 1;
 
         if (!hasSuffixIgnoreCase(source, ".theme.json")) {
@@ -426,22 +440,15 @@ UIAssetCollectionResult UIAssetCollector::collect(
                     "Theme.extends must be a non-empty runtime theme name.");
             } else {
                 const std::string parentName = parent->get<std::string>();
-                const std::string parentSource = request.sourceResolver
-                    ? request.sourceResolver(UIAssetKind::Theme, parentName)
-                    : std::string();
+                const auto declared = explicitThemeSources.find(parentName);
+                const std::string parentSource = declared != explicitThemeSources.end() ? declared->second
+                    : (request.sourceResolver ? request.sourceResolver(UIAssetKind::Theme, parentName) : std::string());
                 collectTheme(parentName, parentSource, name + "@extends");
             }
         }
         themeVisitState[name] = 2;
     };
 
-    std::vector<UIAssetCollectionRequest::ThemeEntry> themeEntries =
-        request.entryThemes;
-    std::sort(themeEntries.begin(), themeEntries.end(),
-        [](const auto& left, const auto& right) {
-            if (left.name != right.name) return left.name < right.name;
-            return left.sourceAsset < right.sourceAsset;
-        });
     for (const auto& theme : themeEntries) {
         collectTheme(theme.name, theme.sourceAsset, "$entry");
     }
