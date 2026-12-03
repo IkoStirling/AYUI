@@ -66,6 +66,8 @@ auto makeCurveViews(std::shared_ptr<ICurveEditorSource> source,
 
 ### 大选择与播放重绘（2026-09-29）
 
+DopeSheet 的轨道标签区域支持滚轮纵向滚动，平移手势可同时移动时间与轨道视窗。宿主设置轨道选择时，控件滚动到对应行。
+
 DopeSheet 按不可变 TimelineSnapshot 身份缓存行→key 索引；同一快照播放头重绘
 不会重建索引，`rowIndexBuildCount` 仅作诊断。owner 必须更换内容快照，不能原地改它。
 选择去重/ID 重映射保持输入顺序，使用哈希避免大选择平方扫描；绘制建立选中 ID 集合。

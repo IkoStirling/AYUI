@@ -40,6 +40,7 @@ DopeSheet::~DopeSheet()
 void DopeSheet::frameAll()
 {
     _viewValid = false;
+    _rowScroll = 0;
     markDirty();
 }
 
@@ -47,6 +48,7 @@ void DopeSheet::setSelection(
     std::string trackId, std::string keyId)
 {
     if (_selection->trackId == trackId && _selection->primaryKeyId == keyId) return;
+    revealTrack(trackId);
     TimelineSelectionOps::single(*_selection, std::move(trackId), std::move(keyId), _selection->component);
     markDirty();
 }
@@ -75,6 +77,50 @@ float DopeSheet::worldX(double seconds) const noexcept
         * (plot.maxX - plot.minX);
 }
 
+double DopeSheet::maxRowScroll(std::size_t rowCount) const noexcept
+{
+    const auto plot = plotBounds();
+    return std::max(0.0, static_cast<double>(rowCount) * kRowHeight - (plot.maxY - plot.minY));
+}
+
+TimelineRowLayout DopeSheet::rowLayout(std::size_t rowCount) const noexcept
+{
+    return {plotBounds().minY, kRowHeight, std::clamp(_rowScroll, 0.0, maxRowScroll(rowCount))};
+}
+
+bool DopeSheet::scrollRows(double delta)
+{
+    if (!_document || !std::isfinite(delta)) return false;
+    const auto snapshot = _document->timelineSnapshot();
+    if (!snapshot) return false;
+    const auto count = snapshot->tracks.size();
+    const auto current = rowLayout(count).scrollOffset;
+    _rowScroll = std::clamp(current + delta, 0.0, maxRowScroll(count));
+    if (_rowScroll == current) return false;
+    markDirty();
+    return true;
+}
+
+void DopeSheet::revealTrack(const std::string& trackId)
+{
+    if (!_document || trackId.empty()) return;
+    const auto snapshot = _document->timelineSnapshot();
+    if (!snapshot) return;
+    const auto& tracks = snapshot->tracks;
+    const auto found = std::find_if(tracks.begin(), tracks.end(),
+        [&](const auto& track) { return track.id == trackId; });
+    if (found == tracks.end()) return;
+    const auto row = static_cast<std::size_t>(found - tracks.begin());
+    const auto rows = rowLayout(tracks.size());
+    const auto top = rows.rowTop(row);
+    const auto plot = plotBounds();
+    if (top < plot.minY) {
+        scrollRows(top - plot.minY);
+    } else if (top + kRowHeight > plot.maxY) {
+        scrollRows(top + kRowHeight - plot.maxY);
+    }
+}
+
 DopeSheet::KeyHit DopeSheet::hitKey(
     ayt::math::FVector2 point) const
 {
@@ -84,7 +130,7 @@ DopeSheet::KeyHit DopeSheet::hitKey(
     if (!snapshot) return {};
     const auto& tracks = snapshot->tracks;
     const auto& keys = snapshot->keys;
-    const TimelineRowLayout rows{plotBounds().minY, kRowHeight, 0.0};
+    const auto rows = rowLayout(tracks.size());
     const auto visible = rows.visibleRows(tracks.size(), plotBounds().maxY - plotBounds().minY);
     KeyHit best;
     float bestDistanceSquared = 100.0f;
@@ -133,11 +179,11 @@ bool DopeSheet::onMouseButtonDown(
     next.primaryKeyId = hit.keyId;
     TimelineSelectionOps::replace(*_selection, std::move(next));
     _dragKeyId = hit.keyId;
-    _dragPointerTime = secondsAt(event.mousePos.x);
+    _dragGrabOffset = 0;
     if (_document) {
         const auto snapshot = _document->timelineSnapshot();
         if (snapshot) for (const auto& key : snapshot->keys)
-            if (key.id == hit.keyId) _dragKeyTime = key.timeSeconds;
+            if (key.id == hit.keyId) _dragGrabOffset = key.timeSeconds - secondsAt(event.mousePos.x);
     }
     _gestureChanged = false;
     if (_onSelectionChanged) {
@@ -171,8 +217,9 @@ bool DopeSheet::onMouseMove(
             const auto minY = std::max(plot.minY, std::min(_boxStart.y, _boxEnd.y));
             const auto maxY = std::min(plot.maxY, std::max(_boxStart.y, _boxEnd.y));
             if (snapshot) {
-                const TimelineRowLayout rows{plot.minY, kRowHeight, 0};
-                for (std::size_t row = 0; row < snapshot->tracks.size(); ++row) {
+                const auto rows = rowLayout(snapshot->tracks.size());
+                const auto visible = rows.visibleRows(snapshot->tracks.size(), plot.maxY - plot.minY);
+                for (std::size_t row = visible.first; row < visible.second; ++row) {
                     const auto y = rows.rowCenter(row);
                     if (y < minY || y > maxY) continue;
                     for (const auto index : _rowKeys[row]) {
@@ -194,6 +241,7 @@ bool DopeSheet::onMouseMove(
         const auto plot = plotBounds();
         _viewStart -= (event.mousePos.x - _lastPointer.x)
             / std::max(1.0f, plot.maxX - plot.minX) * _viewDuration;
+        scrollRows(_lastPointer.y - event.mousePos.y);
         _lastPointer = event.mousePos;
         markDirty();
         return true;
@@ -202,7 +250,7 @@ bool DopeSheet::onMouseMove(
         return getWorldBounds().contains(event.mousePos);
     }
     const double seconds = _document->snapTime(
-        _selection->trackId, _dragKeyTime + secondsAt(event.mousePos.x) - _dragPointerTime);
+        _selection->trackId, secondsAt(event.mousePos.x) + _dragGrabOffset);
     std::string updatedKey = _dragKeyId;
     std::string updatedTrack = _selection->trackId;
     bool changed = false;
@@ -264,6 +312,9 @@ bool DopeSheet::onMouseButtonUp(
 bool DopeSheet::onMouseWheel(
     const ayt::ui::UIMouseWheelEvent& event)
 {
+    if (getWorldBounds().contains(event.mousePos) &&
+        event.mousePos.y >= plotBounds().minY && event.mousePos.x < plotBounds().minX)
+        return scrollRows(event.deltaY);
     if (!plotBounds().contains(event.mousePos)) return false;
     const auto plot = plotBounds();
     const double normalized = std::clamp(static_cast<double>(
@@ -349,8 +400,9 @@ void DopeSheet::onRender(ayt::ui::IRenderBackend& renderer)
     }
     const auto& tracks = snapshot->tracks;
     const auto& keys = snapshot->keys;
-    const TimelineRowLayout rows{plot.minY, kRowHeight, 0.0};
+    const auto rows = rowLayout(tracks.size());
     const auto visible = rows.visibleRows(tracks.size(), plot.maxY - plot.minY);
+    renderer.pushClip({bounds.minX, plot.minY, bounds.maxX, bounds.maxY});
     for (std::size_t row = visible.first; row < visible.second; ++row) {
         const float y = static_cast<float>(rows.rowTop(row));
         const bool selected = tracks[row].id == _selection->trackId;
@@ -388,6 +440,7 @@ void DopeSheet::onRender(ayt::ui::IRenderBackend& renderer)
         {std::min(_boxStart.x, _boxEnd.x), std::min(_boxStart.y, _boxEnd.y),
          std::max(_boxStart.x, _boxEnd.x), std::max(_boxStart.y, _boxEnd.y)},
         {0.25f, 0.55f, 0.9f, 0.25f});
+    renderer.popClip();
     const float playhead = worldX(_document->positionSeconds());
     if (playhead >= plot.minX && playhead <= plot.maxX) {
         renderer.drawRect({playhead, bounds.minY, playhead + 1.0f, bounds.maxY},

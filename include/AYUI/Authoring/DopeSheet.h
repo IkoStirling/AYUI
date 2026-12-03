@@ -17,6 +17,7 @@ public:
         std::shared_ptr<ICurveEditorSource> document);
     ~DopeSheet() override;
 
+    /// Reset the time viewport and return to the first track.
     void frameAll();
     /// Diagnostic reconstruction count; playhead-only redraws reuse row indices.
     std::uint64_t rowIndexBuildCount() const noexcept { return _rowIndexBuilds; }
@@ -48,6 +49,10 @@ private:
     ayt::math::FRectangle plotBounds() const noexcept;
     double secondsAt(float x) const noexcept;
     float worldX(double seconds) const noexcept;
+    double maxRowScroll(std::size_t rowCount) const noexcept;
+    TimelineRowLayout rowLayout(std::size_t rowCount) const noexcept;
+    bool scrollRows(double delta);
+    void revealTrack(const std::string& trackId);
     KeyHit hitKey(ayt::math::FVector2 point) const;
     void finishDrag(bool cancel);
     void indexRows(std::shared_ptr<const TimelineSnapshot> snapshot) const;
@@ -67,7 +72,7 @@ private:
     bool _boxMoved = false;
     ayt::math::FVector2 _boxStart{}, _boxEnd{};
     TimelineSelection _boxBefore;
-    double _dragPointerTime = 0, _dragKeyTime = 0;
+    double _dragGrabOffset = 0, _rowScroll = 0;
     bool _gestureChanged = false;
     EditGestureSession _gesture;
     ayt::math::FVector2 _lastPointer{};

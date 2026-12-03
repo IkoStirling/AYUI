@@ -101,6 +101,48 @@ public:
 
 TEST_SUITE(AYUI_CurveEditor)
 
+TEST_CASE(dope_sheet_renders_and_selects_tracks_after_vertical_navigation) {
+    using namespace ayt::ui::authoring;
+    auto source = std::make_shared<TestCurveOwner>();
+    auto snapshot = std::make_shared<TimelineSnapshot>();
+    for (unsigned index = 0; index < 20; ++index) {
+        const auto number = std::to_string(index);
+        snapshot->tracks.push_back({"track-" + number, "Track " + number, TimelineTrackKind::Value});
+        snapshot->keys.push_back({"key-" + number, "track-" + number, 0.5});
+    }
+    source->currentTimeline = snapshot;
+    DopeSheet sheet(source);
+    sheet.setSize({640, 170});
+    ayt::ui::MockRenderer renderer;
+    auto rendersLastTrack = [&] {
+        renderer.clear();
+        sheet.render(renderer);
+        for (const auto& draw : renderer.getDrawCalls()) {
+            if (draw.text == L"Track 19") return true;
+        }
+        return false;
+    };
+    CHECK_FALSE(rendersLastTrack());
+
+    CHECK(sheet.onMouseWheel({{32, 100}, 400}));
+    CHECK(rendersLastTrack());
+    CHECK(sheet.onMouseButtonDown({{404, 158}, 0}));
+    CHECK(source->selectionState()->primaryKeyId == "key-19");
+    CHECK(sheet.onMouseButtonUp({{404, 158}, 0}));
+
+    sheet.frameAll();
+    CHECK_FALSE(rendersLastTrack());
+    CHECK(sheet.onMouseButtonDown({{500, 120}, 2}));
+    CHECK(sheet.onMouseMove({{500, -280}, 2}));
+    CHECK(sheet.onMouseButtonUp({{500, -280}, 2}));
+    CHECK(rendersLastTrack());
+
+    sheet.frameAll();
+    sheet.setSelection("track-18", "key-18");
+    sheet.setSelection("track-19", "key-19");
+    CHECK(rendersLastTrack());
+}
+
 TEST_CASE(dope_sheet_picks_the_closest_rendered_key) {
     using namespace ayt::ui::authoring;
     auto source = std::make_shared<TestCurveOwner>();
