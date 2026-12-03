@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -180,6 +181,13 @@ protected:
     void onFocusLost() override;
 
 private:
+    struct EmptyLineCaret {
+        size_t lineIndex;
+        size_t textIndex;
+        float x;
+    };
+    RichTextLayout layoutForEditing(IRenderBackend& renderer,
+                                    std::vector<EmptyLineCaret>* emptyCarets) const;
     float measureTextWidth(IRenderBackend& renderer, const std::wstring& text,
                            const RichRun& run, TextDirection direction) const;
     void normalizeRun(RichRun& run) const;
@@ -195,6 +203,7 @@ private:
         size_t anchor = 0;
         size_t caret = 0;
     };
+    void restoreEditSnapshot(EditSnapshot snapshot);
 
     std::vector<RichRun> _runs;
     math::FVector4 _defaultColor = math::FVector4(1, 1, 1, 1);
@@ -219,9 +228,9 @@ private:
     bool _caretVisible = true;
     std::vector<EditSnapshot> _undoStack;
     std::vector<EditSnapshot> _redoStack;
-    bool _composing = false;
+    bool _compositionPreviewApplied = false;
     size_t _compositionStart = 0;
-    size_t _compositionLength = 0;
+    std::unique_ptr<EditSnapshot> _compositionBefore;
     std::function<void(const std::wstring&)> _onTextChanged;
     std::function<void(const std::wstring&)> _onLinkActivated;
     std::wstring _pressedLinkTarget;

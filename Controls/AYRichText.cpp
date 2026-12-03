@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cwctype>
 #include <limits>
+#include <tuple>
 
 namespace ayt::ui {
 namespace {
@@ -35,6 +36,7 @@ struct AtomLine {
     float width = 0.0f;
     float height = 0.0f;
     bool paragraphEnd = false;
+    size_t documentTextStart = 0;
 };
 
 IRenderBackend::TextStyle makeTextStyle(const RichRun& run,
@@ -51,6 +53,17 @@ IRenderBackend::TextStyle makeTextStyle(const RichRun& run,
     style.letterSpacing = static_cast<int>(std::lround(run.letterSpacing));
     style.valign = IRenderBackend::TextStyle::VAlign::Top;
     return style;
+}
+
+bool sameEditableStyle(const RichRun& a, const RichRun& b) {
+    if (a.inlineKind != RichInlineKind::None || b.inlineKind != RichInlineKind::None
+        || a.color != b.color) return false;
+    const auto fields = [](const RichRun& run) {
+        return std::tie(run.fontSize, run.fontFamily, run.fontWeight, run.language,
+            run.bold, run.italic, run.underline, run.strikethrough, run.letterSpacing,
+            run.baselineShift, run.semanticKind, run.semanticLabel, run.linkTarget);
+    };
+    return fields(a) == fields(b);
 }
 
 void recomputeLine(AtomLine& line) {
@@ -194,6 +207,7 @@ bool RichText::moveRun(size_t fromIndex, size_t toIndex) {
 }
 
 void RichText::clearRuns() {
+    _compositionBefore.reset();
     _runs.clear();
     syncInlineWidgetChildren();
     _selectionAnchor = _caret = 0;
@@ -208,6 +222,7 @@ std::wstring RichText::getPlainText() const {
 }
 
 void RichText::setPlainText(const std::wstring& text) {
+    _compositionBefore.reset();
     _runs.clear();
     if (!text.empty()) {
         RichRun run;
@@ -269,6 +284,11 @@ float RichText::measureTextWidth(IRenderBackend& renderer,
 }
 
 RichTextLayout RichText::layout(IRenderBackend& renderer) const {
+    return layoutForEditing(renderer, nullptr);
+}
+
+RichTextLayout RichText::layoutForEditing(IRenderBackend& renderer,
+                                         std::vector<EmptyLineCaret>* emptyCarets) const {
     RichTextLayout result;
     const math::FRectangle bounds = getWorldBounds();
     const float boundsWidth = std::max(0.0f, bounds.maxX - bounds.minX);
@@ -333,7 +353,7 @@ RichTextLayout RichText::layout(IRenderBackend& renderer) const {
     // longer has after the line is split, so measured and submitted advances
     // can diverge. This helper is applied after line breaking and again after
     // any overflow repair.
-    auto shapeAtomSpan = [&](std::vector<LayoutAtom>& shapedAtoms) {
+    auto shapeAtomSpan = [&](std::vector<LayoutAtom>& shapedAtoms, bool splitAtWhitespace) {
         for (size_t begin = 0; begin < shapedAtoms.size();) {
             if (shapedAtoms[begin].newline || shapedAtoms[begin].synthetic
                 || _runs[shapedAtoms[begin].runIndex].inlineKind != RichInlineKind::None) {
@@ -343,6 +363,8 @@ RichTextLayout RichText::layout(IRenderBackend& renderer) const {
             size_t end = begin + 1u;
             while (end < shapedAtoms.size() && !shapedAtoms[end].newline
                 && !shapedAtoms[end].synthetic
+                && (!splitAtWhitespace
+                    || (!shapedAtoms[end - 1].whitespace && !shapedAtoms[end].whitespace))
                 && _runs[shapedAtoms[end].runIndex].inlineKind == RichInlineKind::None
                 && shapedAtoms[end].runIndex == shapedAtoms[begin].runIndex
                 && shapedAtoms[end].rightToLeft() == shapedAtoms[begin].rightToLeft()
@@ -393,9 +415,16 @@ RichTextLayout RichText::layout(IRenderBackend& renderer) const {
         current = AtomLine{};
     };
 
+    size_t lastHardBreak = std::numeric_limits<size_t>::max();
     for (const LayoutAtom& atom : atoms) {
         if (atom.newline) {
+            // CRLF can occupy pieces in adjacent authored runs, but is one
+            // hard break in the document.
+            if (atom.analysisIndex == lastHardBreak) continue;
             finishLine(true);
+            const auto& cluster = analysis.clusters[atom.analysisIndex];
+            current.documentTextStart = cluster.textStart + cluster.textLength;
+            lastHardBreak = atom.analysisIndex;
             continue;
         }
         if (wrap && !current.atoms.empty()
@@ -431,10 +460,10 @@ RichTextLayout RichText::layout(IRenderBackend& renderer) const {
         current.width += atom.width;
         current.height = std::max(current.height, atom.height);
     }
-    if (!current.atoms.empty() || lines.empty()) finishLine(true);
+    finishLine(true);
 
     auto shapeLine = [&](AtomLine& line) {
-        shapeAtomSpan(line.atoms);
+        shapeAtomSpan(line.atoms, _alignment == RichTextAlignment::Justify && !line.paragraphEnd);
         recomputeLine(line);
         if (line.height <= 0.0f) {
             line.height = static_cast<float>(_defaultFontSize) * _lineHeight;
@@ -562,8 +591,8 @@ RichTextLayout RichText::layout(IRenderBackend& renderer) const {
             x += std::max(0.0f, availableWidth - source.width);
         }
         size_t gapCount = 0;
-        if (_alignment == RichTextAlignment::Justify && !source.paragraphEnd
-            && source.width < availableWidth) {
+        const bool splitAtWhitespace = _alignment == RichTextAlignment::Justify && !source.paragraphEnd;
+        if (splitAtWhitespace && source.width < availableWidth) {
             for (const LayoutAtom& atom : source.atoms) if (atom.whitespace) ++gapCount;
         }
         const float gapExtra = gapCount > 0
@@ -574,7 +603,11 @@ RichTextLayout RichText::layout(IRenderBackend& renderer) const {
         line.width = gapCount > 0 ? availableWidth : source.width;
         line.height = source.height;
         line.y = y;
+        if (emptyCarets != nullptr && source.atoms.empty()) {
+            emptyCarets->push_back({lineIndex, source.documentTextStart, x});
+        }
         const std::vector<size_t> order = visualOrder(source);
+        bool previousWhitespace = false;
         for (size_t atomIndex : order) {
             const LayoutAtom& atom = source.atoms[atomIndex];
             const RichRun& run = _runs[atom.runIndex];
@@ -591,7 +624,7 @@ RichTextLayout RichText::layout(IRenderBackend& renderer) const {
                     : result.fragments.back().runTextStart
                         + result.fragments.back().textLength == atom.runTextStart);
             const bool canMerge = !inlineObject && !result.fragments.empty()
-                && gapExtra <= 0.0001f
+                && (!splitAtWhitespace || (!previousWhitespace && !atom.whitespace))
                 && result.fragments.back().lineIndex == lineIndex
                 && result.fragments.back().runIndex == atom.runIndex
                 && result.fragments.back().rightToLeft == rtl
@@ -630,6 +663,7 @@ RichTextLayout RichText::layout(IRenderBackend& renderer) const {
             appendCaretStop(*fragment, leftTextIndex, x);
             appendCaretStop(*fragment, rightTextIndex, x + atomWidth);
             x += atomWidth;
+            previousWhitespace = atom.whitespace;
         }
         line.fragmentCount = result.fragments.size() - line.firstFragment;
         result.lines.push_back(line);
@@ -645,16 +679,30 @@ math::FVector2 RichText::measureContent(IRenderBackend& renderer) const {
 
 size_t RichText::hitTestTextIndex(IRenderBackend& renderer,
                                   const math::FVector2& point) const {
-    const RichTextLayout result = layout(renderer);
-    if (result.fragments.empty()) return 0;
-    const RichTextFragment* closest = &result.fragments.front();
+    std::vector<EmptyLineCaret> emptyCarets;
+    const RichTextLayout result = layoutForEditing(renderer, &emptyCarets);
+    const RichTextLine* line = nullptr;
     float best = std::numeric_limits<float>::max();
-    for (const RichTextFragment& fragment : result.fragments) {
+    for (const RichTextLine& candidate : result.lines) {
+        const float distance = std::max({candidate.y - point.y,
+            point.y - (candidate.y + candidate.height), 0.0f});
+        if (distance < best) { best = distance; line = &candidate; }
+    }
+    if (line == nullptr) return 0;
+    if (line->fragmentCount == 0) {
+        const size_t index = static_cast<size_t>(line - result.lines.data());
+        for (const auto& caret : emptyCarets) {
+            if (caret.lineIndex == index) return caret.textIndex;
+        }
+        return 0;
+    }
+    const RichTextFragment* closest = &result.fragments[line->firstFragment];
+    best = std::numeric_limits<float>::max();
+    for (size_t i = line->firstFragment; i < line->firstFragment + line->fragmentCount; ++i) {
+        const RichTextFragment& fragment = result.fragments[i];
         const float dx = point.x < fragment.bounds.minX ? fragment.bounds.minX - point.x
             : (point.x > fragment.bounds.maxX ? point.x - fragment.bounds.maxX : 0.0f);
-        const float dy = point.y < fragment.bounds.minY ? fragment.bounds.minY - point.y
-            : (point.y > fragment.bounds.maxY ? point.y - fragment.bounds.maxY : 0.0f);
-        if (dx + dy < best) { best = dx + dy; closest = &fragment; }
+        if (dx < best) { best = dx; closest = &fragment; }
     }
     if (closest->caretX.empty()) return closest->documentTextStart;
     size_t bestStop = 0;
@@ -668,7 +716,14 @@ size_t RichText::hitTestTextIndex(IRenderBackend& renderer,
 
 math::FRectangle RichText::getCaretRect(IRenderBackend& renderer,
                                          size_t textIndex) const {
-    const RichTextLayout result = layout(renderer);
+    std::vector<EmptyLineCaret> emptyCarets;
+    const RichTextLayout result = layoutForEditing(renderer, &emptyCarets);
+    for (const auto& caret : emptyCarets) {
+        if (caret.textIndex == textIndex) {
+            const auto& line = result.lines[caret.lineIndex];
+            return math::FRectangle(caret.x, line.y, caret.x + 1.0f, line.y + line.height);
+        }
+    }
     const RichTextFragment* nearest = nullptr;
     size_t nearestStop = 0;
     size_t nearestDistance = std::numeric_limits<size_t>::max();
@@ -702,13 +757,14 @@ math::FRectangle RichText::getCaretRect(IRenderBackend& renderer,
 void RichText::setSelectable(bool selectable) {
     _selectable = selectable;
     if (!_selectable) {
-        _editable = false;
+        setEditable(false);
         clearSelection();
     }
     markDirty();
 }
 
 void RichText::setEditable(bool editable) {
+    if (!editable && _compositionBefore) onImeCompositionEnd({});
     _editable = editable;
     if (editable) _selectable = true;
     markDirty();
@@ -795,13 +851,24 @@ bool RichText::replaceRange(size_t start, size_t end, const std::wstring& text,
 
     std::vector<RichRun> next;
     bool inserted = text.empty();
+    size_t insertionRun = std::numeric_limits<size_t>::max();
+    const auto insertText = [&]() {
+        if (inserted) return;
+        if (!next.empty() && sameEditableStyle(next.back(), insertion)) {
+            next.back().text += insertion.text;
+        } else {
+            next.push_back(std::move(insertion));
+        }
+        insertionRun = next.size() - 1u;
+        inserted = true;
+    };
     size_t runStart = 0;
     for (const RichRun& source : _runs) {
         const size_t runEnd = runStart + source.text.size();
         if (runEnd <= start) {
             next.push_back(source);
         } else if (runStart >= end) {
-            if (!inserted) { next.push_back(insertion); inserted = true; }
+            insertText();
             next.push_back(source);
         } else {
             if (start > runStart) {
@@ -809,7 +876,7 @@ bool RichText::replaceRange(size_t start, size_t end, const std::wstring& text,
                 prefix.text = source.text.substr(0, start - runStart);
                 next.push_back(std::move(prefix));
             }
-            if (!inserted) { next.push_back(insertion); inserted = true; }
+            insertText();
             if (end < runEnd) {
                 RichRun suffix = source;
                 suffix.text = source.text.substr(end - runStart);
@@ -818,7 +885,12 @@ bool RichText::replaceRange(size_t start, size_t end, const std::wstring& text,
         }
         runStart = runEnd;
     }
-    if (!inserted) next.push_back(std::move(insertion));
+    insertText();
+    if (!text.empty() && insertionRun + 1u < next.size()
+        && sameEditableStyle(next[insertionRun], next[insertionRun + 1u])) {
+        next[insertionRun].text += next[insertionRun + 1u].text;
+        next.erase(next.begin() + static_cast<std::ptrdiff_t>(insertionRun + 1u));
+    }
     next.erase(std::remove_if(next.begin(), next.end(), [](const RichRun& run) {
         return run.text.empty();
     }), next.end());
@@ -828,41 +900,43 @@ bool RichText::replaceRange(size_t start, size_t end, const std::wstring& text,
     _selectionAnchor = _caret;
     markBoundsDirty();
     markDirty();
-    if (_onTextChanged) _onTextChanged(getPlainText());
+    if (!_compositionBefore && _onTextChanged) _onTextChanged(getPlainText());
     return true;
 }
 
 bool RichText::replaceSelection(const std::wstring& text) {
     if (!_editable) return false;
+    if (_compositionBefore) onImeCompositionEnd({});
     return replaceRange(getSelectionStart(), getSelectionEnd(), text, true);
 }
 
-bool RichText::undo() {
-    if (_undoStack.empty()) return false;
-    _redoStack.push_back({_runs, _selectionAnchor, _caret});
-    EditSnapshot snapshot = std::move(_undoStack.back());
-    _undoStack.pop_back();
+void RichText::restoreEditSnapshot(EditSnapshot snapshot) {
     _runs = std::move(snapshot.runs);
     _selectionAnchor = snapshot.anchor;
     _caret = snapshot.caret;
     syncInlineWidgetChildren();
     markBoundsDirty();
     markDirty();
+}
+
+bool RichText::undo() {
+    if (_compositionBefore) onImeCompositionEnd({});
+    if (_undoStack.empty()) return false;
+    _redoStack.push_back({_runs, _selectionAnchor, _caret});
+    EditSnapshot snapshot = std::move(_undoStack.back());
+    _undoStack.pop_back();
+    restoreEditSnapshot(std::move(snapshot));
     if (_onTextChanged) _onTextChanged(getPlainText());
     return true;
 }
 
 bool RichText::redo() {
+    if (_compositionBefore) onImeCompositionEnd({});
     if (_redoStack.empty()) return false;
     _undoStack.push_back({_runs, _selectionAnchor, _caret});
     EditSnapshot snapshot = std::move(_redoStack.back());
     _redoStack.pop_back();
-    _runs = std::move(snapshot.runs);
-    _selectionAnchor = snapshot.anchor;
-    _caret = snapshot.caret;
-    syncInlineWidgetChildren();
-    markBoundsDirty();
-    markDirty();
+    restoreEditSnapshot(std::move(snapshot));
     if (_onTextChanged) _onTextChanged(getPlainText());
     return true;
 }
@@ -1007,38 +1081,32 @@ bool RichText::onKeyDown(int keyCode) {
 
 bool RichText::onImeCompositionStart(const std::string& text, int caret) {
     if (!_editable || !_hasFocus) return false;
-    _compositionStart = getSelectionStart();
-    _compositionLength = 0;
-    _composing = true;
-    _undoStack.push_back({_runs, _selectionAnchor, _caret});
-    if (_undoStack.size() > 100u) _undoStack.erase(_undoStack.begin());
-    _redoStack.clear();
-    const std::wstring preview = decodeUtf8Text(text);
-    (void)replaceRange(getSelectionStart(), getSelectionEnd(), preview, false);
-    _compositionLength = preview.size();
-    _caret = _compositionStart + std::min<size_t>(std::max(caret, 0), preview.size());
-    _selectionAnchor = _caret;
-    return true;
+    if (!_compositionBefore) {
+        _compositionStart = getSelectionStart();
+        _compositionPreviewApplied = false;
+        _compositionBefore = std::make_unique<EditSnapshot>(EditSnapshot{_runs, _selectionAnchor, _caret});
+    }
+    return onImeCompositionUpdate(text, caret);
 }
 
 bool RichText::onImeCompositionUpdate(const std::string& text, int caret) {
-    if (!_composing) return onImeCompositionStart(text, caret);
+    if (!_compositionBefore) return onImeCompositionStart(text, caret);
+    if (_compositionPreviewApplied) restoreEditSnapshot(*_compositionBefore);
     const std::wstring preview = decodeUtf8Text(text);
-    (void)replaceRange(_compositionStart, _compositionStart + _compositionLength, preview, false);
-    _compositionLength = preview.size();
-    _caret = _compositionStart + std::min<size_t>(std::max(caret, 0), preview.size());
+    (void)replaceRange(_compositionStart, getSelectionEnd(), preview, false);
+    _compositionPreviewApplied = true;
+    const size_t previewCaret = std::min<size_t>(std::max(caret, 0), preview.size());
+    _caret = floorGraphemeBoundary(getPlainText(), _compositionStart + previewCaret);
     _selectionAnchor = _caret;
     return true;
 }
 
 bool RichText::onImeCompositionEnd(const std::string& committed) {
-    if (!_composing) return false;
+    if (!_compositionBefore) return false;
+    auto snapshot = std::move(_compositionBefore);
+    restoreEditSnapshot(std::move(*snapshot));
     const std::wstring text = decodeUtf8Text(committed);
-    _composing = false;
-    const bool changed = replaceRange(_compositionStart,
-        _compositionStart + _compositionLength, text, false);
-    _compositionLength = 0;
-    return changed || text.empty();
+    return text.empty() || replaceRange(getSelectionStart(), getSelectionEnd(), text, true);
 }
 
 UiCursorHint RichText::getCursorHint() const {
@@ -1052,6 +1120,7 @@ void RichText::onFocusGained() {
 }
 
 void RichText::onFocusLost() {
+    if (_compositionBefore) onImeCompositionEnd({});
     _dragSelecting = false;
     _pressedLinkTarget.clear();
     _caretVisible = false;
@@ -1090,7 +1159,7 @@ void RichText::placeInlineWidgets(const RichTextLayout& result) {
 void RichText::onRender(IRenderBackend& renderer) {
     const RichTextLayout result = layout(renderer);
     placeInlineWidgets(result);
-    if (result.fragments.empty()) return;
+    if (result.fragments.empty() && !(_hasFocus && _editable && _caretVisible)) return;
     renderer.pushClip(getWorldBounds());
 
     // Selection is painted below glyphs/inline content. Caret-stop geometry

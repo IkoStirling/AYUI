@@ -5,6 +5,7 @@
 #include "AYUI/WidgetFactory.h"
 #include "AYUI/WidgetSerializer.h"
 #include "AYUI/MockRenderer.h"
+#include "AYUI/UIKeyCode.h"
 #include <cmath>
 #include <iostream>
 #include <sstream>
@@ -15,6 +16,11 @@ using namespace ayt::math;
 namespace {
 class ContextSensitiveShapeRenderer final : public MockRenderer {
 public:
+    TextMetrics measureText(const std::wstring& text, int fontSize,
+                            const TextStyle& style, float) const override {
+        return shapeText(text, fontSize, style).metrics;
+    }
+
     ShapedText shapeText(const std::wstring& text, int fontSize,
                          const TextStyle& style) const override {
         (void)fontSize;
@@ -255,6 +261,115 @@ TEST_CASE(richtext_serializer_persists_editability_and_inline_descriptor) {
         CHECK_FLOAT_EQ(restored->getRun(0).inlineSize.x, 20.0f, 1e-3f);
     }
     destroyWidgetTree(raw);
+}
+
+TEST_CASE(richtext_cancel_composition_restores_styles_selection_and_history) {
+    RichText rt;
+    rt.addRun(L"red", FVector4(1, 0, 0, 1), 14);
+    rt.addRun(L"blue", FVector4(0, 0, 1, 1), 18);
+    rt.setEditable(true);
+    rt.setFocus(true);
+    rt.setSelection(2, 5);
+    size_t changes = 0;
+    rt.setOnTextChanged([&](const std::wstring&) { ++changes; });
+    CHECK(rt.onImeCompositionStart("draft", 5));
+    CHECK(rt.getPlainText() == L"redraftue");
+    CHECK(rt.onImeCompositionUpdate("new", 1));
+    CHECK(rt.getPlainText() == L"renewue");
+    CHECK(rt.onImeCompositionEnd(""));
+    CHECK(rt.getPlainText() == L"redblue");
+    CHECK(rt.getSelectedText() == L"dbl");
+    CHECK(rt.getRunCount() == 2u);
+    CHECK(rt.getRun(1).fontSize == 18);
+    CHECK(changes == 0u);
+    CHECK(!rt.undo());
+    CHECK(rt.onImeCompositionStart("another", 7));
+    CHECK(rt.onImeCompositionEnd("X"));
+    CHECK(rt.getPlainText() == L"reXue");
+    CHECK(changes == 1u);
+    CHECK(rt.undo());
+    CHECK(rt.getPlainText() == L"redblue");
+    CHECK(rt.getSelectedText() == L"dbl");
+    CHECK(rt.onImeCompositionStart("again", 5));
+    CHECK(rt.onImeCompositionEnd(""));
+    CHECK(rt.redo());
+    CHECK(rt.getPlainText() == L"reXue");
+}
+
+TEST_CASE(richtext_newline_creates_empty_visual_line_with_a_caret) {
+    RichText rt;
+    rt.setSize(FVector2(160.0f, 100.0f));
+    rt.setPosition(FVector2(10.0f, 20.0f));
+    rt.setPlainText(L"x");
+    rt.setEditable(true);
+    rt.setFocus(true);
+    rt.setSelection(1, 1);
+    MockRenderer renderer;
+    const float firstY = rt.getCaretRect(renderer, 1).minY;
+    CHECK(rt.onKeyDown(UIKey_Enter));
+    CHECK(rt.getPlainText() == L"x\n");
+    CHECK(rt.layout(renderer).lines.size() == 2u);
+    const auto next = rt.getCaretRect(renderer, 2);
+    CHECK(next.minY > firstY);
+    CHECK(rt.hitTestTextIndex(renderer, FVector2(130.0f, next.minY + 2.0f)) == 2u);
+    CHECK(rt.onKeyDown(UIKey_Enter));
+    CHECK(rt.layout(renderer).lines.size() == 3u);
+    CHECK(rt.getCaretRect(renderer, 3).minY > next.minY);
+    rt.clearRuns();
+    rt.addRun(L"x\r", FVector4(1, 1, 1, 1), 14);
+    rt.addRun(L"\n", FVector4(1, 1, 1, 1), 14);
+    CHECK(rt.layout(renderer).lines.size() == 2u);
+    CHECK(rt.getCaretRect(renderer, 3).minY > firstY);
+}
+
+TEST_CASE(richtext_justify_keeps_words_as_complete_shaping_spans) {
+    RichText rt;
+    rt.setSize(FVector2(66.0f, 150.0f));
+    rt.setWrapMode(RichTextWrapMode::Word);
+    rt.setAlignment(RichTextAlignment::Justify);
+    rt.setPlainText(L"\u0633\u0644\u0627 \u0639\u0644\u064a \u0643\u062a\u0628 distant");
+    ContextSensitiveShapeRenderer renderer;
+    const auto layout = rt.layout(renderer);
+    CHECK(layout.lines.size() > 1u);
+    CHECK_FLOAT_EQ(layout.lines.front().width, 66.0f, 1e-3f);
+    bool foundCompleteWord = false;
+    bool foundExpandedSpace = false;
+    for (const auto& fragment : layout.fragments) {
+        if (fragment.lineIndex != 0) continue;
+        const auto span = rt.getRun(fragment.runIndex).text.substr(fragment.runTextStart, fragment.textLength);
+        const float submittedWidth = fragment.bounds.maxX - fragment.bounds.minX;
+        if (span == L" ") {
+            foundExpandedSpace = submittedWidth > 6.0f;
+        } else {
+            foundCompleteWord |= span.size() == 3u;
+            CHECK_FLOAT_EQ(submittedWidth, renderer.shapeText(span, 14, {}).metrics.width, 1e-3f);
+        }
+    }
+    CHECK(foundCompleteWord);
+    CHECK(foundExpandedSpace);
+}
+
+TEST_CASE(richtext_typing_preserves_context_and_existing_style_boundaries) {
+    RichText bulk;
+    RichText typed;
+    const std::wstring text = L"\u0633\u0644\u0627\u0645";
+    bulk.addRun(text, FVector4(1, 1, 1, 1), 14);
+    typed.setEditable(true);
+    for (const auto ch : text) CHECK(typed.replaceSelection(std::wstring(1, ch)));
+    ContextSensitiveShapeRenderer renderer;
+    CHECK(typed.getPlainText() == text);
+    CHECK(typed.layout(renderer).fragments.size() == bulk.layout(renderer).fragments.size());
+    CHECK_FLOAT_EQ(typed.measureContent(renderer).x, bulk.measureContent(renderer).x, 1e-3f);
+    RichRun link;
+    link.text = L"x";
+    link.semanticKind = RichSemanticKind::Link;
+    link.linkTarget = L"target";
+    typed.addRun(link);
+    typed.setSelection(1, 1);
+    CHECK(typed.replaceSelection(L"\u0628"));
+    CHECK(typed.getLinkTargetAt(text.size() + 1u) == L"target");
+    CHECK(typed.undo());
+    CHECK(typed.getLinkTargetAt(text.size()) == L"target");
 }
 
 TEST_SUITE_END

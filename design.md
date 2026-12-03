@@ -442,6 +442,8 @@ List 语义。
 - RichText paragraph layout 以 Unicode grapheme、bidi level 和 run 样式为边界，输出 line/fragment/
   caret 几何；实际 glyph shaping 和 rasterization 仍委托 `IRenderBackend::shapeText/drawText`，避免
   控件层持有字体或 GPU 资源。
+- RichText 的末尾换行保留一个可命中的空视觉行。两端对齐在空白处扩展间距，保留词内 shaping；
+  连续输入沿用相同样式和语义的相邻文字 run。IME 预编辑是临时显示；取消恢复选区和原有样式，提交记为一次编辑。
 - AYFont HarfBuzz 输入在 Windows 使用 UTF-16，在其他 `wchar_t==4` 平台使用 UTF-32；direction、
   language 和 monotone grapheme cluster 均显式设置，不能把 UTF-16 low surrogate 暴露为 source start。
 - AYRenderer 按 `(family, rasterSize, weight, italic)` 缓存 face，每个 face 持有独立 GPU atlas；测量、
