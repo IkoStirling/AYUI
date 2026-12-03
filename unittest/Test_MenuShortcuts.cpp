@@ -16,6 +16,7 @@
 #include "AYUI/Menu.h"
 #include "AYUI/MenuBar.h"
 #include "AYUI/MenuItem.h"
+#include "AYUI/Modal.h"
 #include "AYUI/UIManager.h"
 #include "AYUI/MockRenderer.h"
 #include "AYUI/TextInput.h"
@@ -241,6 +242,49 @@ TEST_CASE(uimanager_routes_text_history_before_menu_and_skips_disabled_commands)
     CHECK(ui.onKeyDown(UIKey_Z));
     CHECK(menuUndo == 1);
     ui.onKeyUp(UIKey_Control);
+    ui.shutdown();
+}
+
+TEST_CASE(uimanager_modal_keeps_keys_with_the_focused_control)
+{
+    MockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+    MenuBar bar;
+    Modal dialog;
+    TextInput input;
+    ui.root()->addChildExternal(&bar);
+    ui.root()->addChildExternal(&dialog);
+    dialog.addChildExternal(&input);
+    int deletes = 0;
+    int saves = 0;
+    auto* menu = bar.addMenu(L"Edit");
+    menu->addItem(L"Delete", L"Delete")->setOnActivate([&] { ++deletes; });
+    menu->addItem(L"Save", L"Ctrl+S")->setOnActivate([&] { ++saves; });
+    dialog.openModal();
+    CHECK(dialog.isOpen());
+    ui.setFocus(&input);
+    CHECK(ui.getFocusedWidget() == &input);
+    input.setText(L"AB");
+    input.setCaret(0);
+    CHECK(ui.onKeyDown(UIKey_Delete));
+    CHECK(input.getText() == L"B");
+    CHECK(deletes == 0);
+
+    ui.onKeyDown(UIKey_Control);
+    ui.onKeyDown(UIKey_S);
+    ui.onKeyUp(UIKey_S);
+    ui.onKeyUp(UIKey_Control);
+    CHECK(saves == 0);
+    CHECK(ui.onKeyDown(UIKey_Escape));
+    CHECK_FALSE(dialog.isOpen());
+    CHECK(ui.onKeyDown(UIKey_Delete));
+    CHECK(deletes == 1);
+    ui.onKeyDown(UIKey_Control);
+    CHECK(ui.onKeyDown(UIKey_S));
+    ui.onKeyUp(UIKey_S);
+    ui.onKeyUp(UIKey_Control);
+    CHECK(saves == 1);
     ui.shutdown();
 }
 

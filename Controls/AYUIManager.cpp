@@ -2565,7 +2565,8 @@ bool UIManager::onKeyDown(int keyCode) {
     // The keyCode passed in here is the non-modifier key (after Tab +
     // modifier keys have already been intercepted above). So we don't
     // need to re-check Shift/Control/Alt membership here.
-    if (!_menuBars.empty()) {
+    // The active modal owns keyboard input while the main menu is behind it.
+    if (_activeModal == nullptr && !_menuBars.empty()) {
         // Derive the (mods, keyCode) bitmask the same way MenuBar's
         // registry computes it: mods in 3 LSB bits, key in upper bits.
         const uint8_t mods = static_cast<uint8_t>(_modifiers & 0x07u);
