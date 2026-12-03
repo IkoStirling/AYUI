@@ -6,9 +6,12 @@
 #include "AYUI/Widget.h"
 
 #include <string>
+#include <type_traits>
 
 using namespace ayt::device;
 using namespace ayt::ui;
+
+static_assert(std::is_aggregate_v<DeviceInputBridge::Config>);
 
 TEST_SUITE(AYUI_DeviceInputBridge)
 
@@ -51,9 +54,10 @@ TEST_CASE(pointer_button_wheel_and_delta_are_translated) {
     };
     callbacks.onMouseLeave = [&]() { ++leaveCount; };
 
-    DeviceInputBridge::Config config{};
-    config.wheelPixelsPerNotch = 32.0f;
-    config.synthesizePrimaryTouchAsMouse = false;
+    DeviceInputBridge::Config config{
+        .wheelPixelsPerNotch = 32.0f,
+        .synthesizePrimaryTouchAsMouse = false,
+    };
     DeviceInputBridge bridge(std::move(callbacks), config);
 
     DeviceInputEvent event{};

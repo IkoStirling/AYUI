@@ -42,8 +42,12 @@ public:
                            ayt::device::TouchPhase)> onTouch;
     };
 
-    explicit DeviceInputBridge(Callbacks callbacks, Config config = {});
-    explicit DeviceInputBridge(UIManager& ui, Config config = {});
+    /// Route device events through the supplied callbacks using the default settings.
+    explicit DeviceInputBridge(Callbacks callbacks);
+    /// Route device events directly to a UI manager using the default settings.
+    explicit DeviceInputBridge(UIManager& ui);
+    explicit DeviceInputBridge(Callbacks callbacks, Config config);
+    explicit DeviceInputBridge(UIManager& ui, Config config);
     ~DeviceInputBridge();
 
     DeviceInputBridge(const DeviceInputBridge&) = delete;

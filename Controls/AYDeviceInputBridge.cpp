@@ -45,6 +45,16 @@ ayt::device::SystemCursorShape systemCursorFromUi(UiCursorHint hint)
     return SystemCursorShape::Arrow;
 }
 
+DeviceInputBridge::DeviceInputBridge(Callbacks callbacks)
+    : DeviceInputBridge(std::move(callbacks), Config{})
+{
+}
+
+DeviceInputBridge::DeviceInputBridge(UIManager& ui)
+    : DeviceInputBridge(ui, Config{})
+{
+}
+
 DeviceInputBridge::DeviceInputBridge(Callbacks callbacks, Config config)
     : _callbacks(std::move(callbacks)), _config(config)
 {
