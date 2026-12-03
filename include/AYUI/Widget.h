@@ -843,6 +843,7 @@ protected:
     bool _layoutPositionManaged = true;
     bool _layoutSizeManaged = true;
     bool _anchorLayoutEnabled = false;
+    bool _responsiveLayoutPending = false; // Pending pass on this widget tree's root.
     AnchorLayout _anchorLayout;
     std::vector<ResponsiveLayoutRule> _responsiveLayoutRules;
     ResponsiveVisibility _responsiveVisibility =

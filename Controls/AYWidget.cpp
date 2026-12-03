@@ -578,7 +578,12 @@ void Widget::applyResponsiveLayout(const math::FVector2& parentSize) {
         setSize(math::FVector2(std::max(0.0f, maxX - minX),
                                std::max(0.0f, maxY - minY)));
     }
-    if (visibilityChanged) markDirty();
+    if (visibilityChanged) {
+        markDirty();
+        Widget* root = this;
+        while (root->_parent != nullptr) root = root->_parent;
+        root->_responsiveLayoutPending = true;
+    }
 }
 
 math::FVector2 Widget::getWorldPosition() const {

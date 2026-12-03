@@ -48,6 +48,39 @@ TEST_CASE(test_uimanager_load_and_render) {
     ui.shutdown();
 }
 
+TEST_CASE(uimanager_reflows_when_an_inner_responsive_box_changes_visibility) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    CHECK(ui.loadFromString(R"({"type":"Panel","children":[
+        {"type":"VBox","size":{"w":160,"h":120},"children":[
+            {"type":"Button","size":{"w":30,"h":40}},
+            {"type":"Button","size":{"w":30,"h":20}}
+        ]}]})"));
+    auto* box = dynamic_cast<VBox*>(ui.root()->getChildren().front());
+    CHECK_NOT_NULL(box);
+    auto* optional = box->getChildren()[0];
+    auto* next = box->getChildren()[1];
+    ResponsiveLayoutRule compact;
+    compact.maxParentWidth = 100.0f;
+    compact.visibility = ResponsiveVisibility::Hidden;
+    optional->setResponsiveLayoutRules({compact});
+    ui.setClientSize(320.0f, 240.0f);
+    ui.layout();
+    const float expanded = next->getPosition().y;
+    CHECK(optional->isVisible());
+    UIManager other;
+    other.initialize(&renderer);
+    box->setSize(FVector2(80.0f, 120.0f));
+    ui.layout();
+    CHECK(!optional->isVisible());
+    CHECK(next->getPosition().y < expanded);
+    box->setSize(FVector2(160.0f, 120.0f));
+    ui.layout();
+    CHECK(optional->isVisible());
+    CHECK(next->getPosition().y == expanded);
+}
+
 TEST_CASE(uimanager_layout_measures_text_with_its_own_backend) {
     struct MetricsBackend : MockRenderer {
         explicit MetricsBackend(float width) : width(width) {}

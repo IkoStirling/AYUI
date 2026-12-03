@@ -998,13 +998,12 @@ void UIManager::layout() {
     if (!_root) {
         return;
     }
-    // Phase UI-PERF-1: skip performLayout when the client size hasn't
-    // changed since the last pass. The tree's bounds are already up-to-date
-    // because VBox/HBox performLayout mutates children on every call.
-    if (_clientWidth == _lastLayoutWidth && _clientHeight == _lastLayoutHeight) {
+    if (!_root->_responsiveLayoutPending
+        && _clientWidth == _lastLayoutWidth && _clientHeight == _lastLayoutHeight) {
         return;
     }
     const ActiveScope selfGuard(this);
+    _root->_responsiveLayoutPending = false;
     _root->performLayout();
     _lastLayoutWidth = _clientWidth;
     _lastLayoutHeight = _clientHeight;

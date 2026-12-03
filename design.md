@@ -183,6 +183,7 @@ Widget
 - 位置或尺寸变化必须调用 `markBoundsDirty()`，并使后代世界坐标缓存失效。
 - VBox/HBox 维护与 children 对应的 slot；slot 可以是固定尺寸或 fill，并带 min/max 限制。
 - 分隔条从拖动前的实际面板尺寸开始。HBox 与 VBox 一样，分别尊重子项的位置和尺寸管理配置。
+  内层响应式规则改变有效可见性时，所属 UI 树会在下次布局时重新分配空间，即使窗口尺寸没变。
 - ScrollView 的 `getClientRect()` 是绘制裁剪和命中测试的共同真值。
 - GridPanel 的 row/column/cell attachment 是布局语义，不能仅靠 children 顺序推断。
   布局文件的顺序填充只构建可放入现有网格的子树，其余项不进入控件 ID 索引。
