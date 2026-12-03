@@ -64,7 +64,7 @@ MenuItem* Menu::addItem(const std::wstring& text) {
     item->setOnMenuActivate([this, idx = _items.size() - 1]() {
         _lastActivatedIndex = static_cast<int>(idx);
         if (_onItemActivated) _onItemActivated(static_cast<int>(idx));
-        close();
+        rootMenu()->close();
     });
     layoutItems();
     return item;
@@ -90,6 +90,7 @@ MenuItem* Menu::getItem(size_t index) const {
 }
 
 void Menu::clearItems() {
+    hideSubmenus();
     _items.clear();
     // Snapshot children before deleting — CompoundWidget owns by default;
     // we delete each MenuItem (and submenu) and remove them from the
@@ -107,10 +108,57 @@ void Menu::clearItems() {
 }
 
 void Menu::attachSubmenu(MenuItem* item, Menu* sub) {
-    if (item == nullptr || sub == nullptr) return;
+    if (item == nullptr || item->getParent() != this || sub == nullptr
+        || item->getSubmenu() != nullptr || sub->getParent() != nullptr
+        || UIManager::isDescendantOf(this, sub)) return;
     item->setSubmenu(sub);
     addChild(sub);   // owning — freeing this menu frees the submenu.
     _submenus.push_back(sub);
+}
+
+Menu* Menu::rootMenu() {
+    Menu* root = this;
+    while (auto* parent = dynamic_cast<Menu*>(root->getParent())) root = parent;
+    return root;
+}
+
+void Menu::hideSubmenus(Menu* keep) {
+    for (Menu* sub : _submenus) {
+        if (sub == keep || !sub->_open) continue;
+        sub->hideSubmenus();
+        sub->_open = false;
+        if (sub->_hoveredIndex >= 0 && sub->_hoveredIndex < static_cast<int>(sub->_items.size())) {
+            sub->_items[static_cast<size_t>(sub->_hoveredIndex)]->setKeyboardHovered(false);
+        }
+        sub->_hoveredIndex = -1;
+        sub->setVisible(false);
+        if (UIManager* ui = UIManager::tryGet(); ui && !ui->isShuttingDown() && ui->getFocusedWidget() == sub) {
+            ui->setFocus(this);
+        }
+    }
+}
+
+bool Menu::showSubmenu(MenuItem* item, bool focus) {
+    if (!_open || item == nullptr || !item->isEnabled()) return false;
+    Menu* sub = item->getSubmenu();
+    hideSubmenus(sub);
+    if (sub == nullptr || sub->getParent() != this) return false;
+    UIManager* ui = UIManager::tryGet();
+    if (ui == nullptr) return false;
+    sub->_open = true;
+    sub->setVisible(true);
+    sub->performLayout();
+    const auto anchor = getWorldBounds();
+    const auto viewport = ui->getClientSize();
+    const float right = anchor.maxX - 1.0f;
+    const float left = anchor.minX + 1.0f - sub->getWidth();
+    const float x = right + sub->getWidth() <= viewport.x || left < 0.0f ? right : left;
+    const auto finalPosition = popupAnchorPlacement(
+        math::FVector2(x, item->getWorldBounds().minY), math::FVector2(x, item->getWorldBounds().minY),
+        sub->getSize(), viewport);
+    sub->setPosition(finalPosition - anchor.getMin());
+    if (focus) ui->setFocus(sub);
+    return true;
 }
 
 void Menu::open(Widget* host, const math::FVector2& anchorPos) {
@@ -173,6 +221,7 @@ void Menu::open(Widget* host, const math::FVector2& anchorPos) {
 
 void Menu::detachForHostDestruction()
 {
+    hideSubmenus();
     _open = false;
     setVisible(false);
     _focusedWidgetBefore = nullptr;
@@ -186,6 +235,11 @@ void Menu::detachForHostDestruction()
 
 void Menu::close() {
     if (!_open) return;
+    if (auto* parent = dynamic_cast<Menu*>(getParent())) {
+        parent->hideSubmenus();
+        return;
+    }
+    hideSubmenus();
     _open = false;
     // PR-C3 hotfix — clear keyboard-hover flag on the previously-highlighted
     // row so a re-open starts from a clean slate (otherwise the same row
@@ -261,6 +315,9 @@ void Menu::onPopupFadeOutCompleted() {
 
 Widget* Menu::hitTest(const math::FVector2& worldPos) {
     if (!_open) return nullptr;
+    for (auto it = _submenus.rbegin(); it != _submenus.rend(); ++it) {
+        if (Widget* hit = (*it)->hitTest(worldPos)) return hit;
+    }
     const math::FRectangle b = getWorldBounds();
     if (!b.contains(worldPos)) return nullptr;
     if (_vbar != nullptr && _vbar->isVisible()) {
@@ -503,10 +560,15 @@ math::FRectangle Menu::getClientRect() const {
 }
 
 void Menu::renderChildren(IRenderBackend& renderer) {
-    compoundDescendClippedRender(this, renderer, {_vbar});
+    renderer.pushClip(getClientRect());
+    for (Widget* child : getChildren()) {
+        if (child != nullptr && child != _vbar && dynamic_cast<Menu*>(child) == nullptr) child->render(renderer);
+    }
+    renderer.popClip();
     if (_vbar != nullptr && _vbar->isVisible()) {
         _vbar->render(renderer);
     }
+    for (Menu* sub : _submenus) if (sub->_open) sub->render(renderer);
 }
 
 Widget* createMenuWidget() { return new Menu(); }
@@ -613,6 +675,14 @@ bool Menu::onKeyDown(int keyCode) {
     }
 
     switch (keyCode) {
+    case UIKey_Left:
+        if (dynamic_cast<Menu*>(getParent()) != nullptr) { close(); return true; }
+        return false;
+    case UIKey_Right:
+        if (_hoveredIndex >= 0 && _hoveredIndex < n) {
+            return showSubmenu(_items[static_cast<size_t>(_hoveredIndex)], true);
+        }
+        return false;
     case UIKey_Down:
         // PR-C3 — arrow key invalidates the typeahead buffer.
         _typeaheadBuffer.clear();
@@ -673,6 +743,7 @@ void Menu::dismissFromManager() {
     if (!_open && getParent() == nullptr) {
         return;
     }
+    hideSubmenus();
     _open = false;
     if (UIManager* ui = UIManager::tryGet()) {
         if (!ui->isShuttingDown()) {

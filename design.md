@@ -582,6 +582,8 @@ replay/trace、reduced-motion，以及编辑器内生产 Screen Host 的真实�
 Overlay root 是跨普通父容器裁剪边界的 UI 层。Menu、ComboBox popup、Tooltip、Modal dimmer、drag ghost 都挂载在此处。Popup 定位统一使用 viewport clamp/flip 规则。
 
 菜单分隔线按添加顺序占用独立行，随菜单内容滚动。键盘、激活回调与当前项索引只遍历菜单项。
+子菜单由父菜单拥有，通过指针进入、点击和键盘打开。子菜单可越出父菜单正文裁剪区域并随视口翻转，
+选中末级条目会关闭整组菜单。
 
 ### 9.2 Modal
 

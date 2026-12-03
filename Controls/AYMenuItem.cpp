@@ -247,6 +247,11 @@ float MenuItem::getLeadingIconSize() const {
 
 bool MenuItem::handleClick() {
     if (!isEnabled()) return false;
+    if (_submenu != nullptr) {
+        if (auto* menu = dynamic_cast<Menu*>(getParent()); menu && menu->showSubmenu(this, true)) {
+            return true;
+        }
+    }
     // Settle popup/focus bookkeeping before invoking host code. Editor menu
     // actions can mutate scene and inspector state; doing that while the
     // popup is still active leaves UIManager routing input to a stale modal
@@ -256,6 +261,15 @@ bool MenuItem::handleClick() {
     if (_onMenuActivate) _onMenuActivate();
     if (hostActivate) hostActivate();
     return true;
+}
+
+bool MenuItem::onMouseMove(const UIMouseEvent& e) {
+    const bool wasOver = isMouseOver();
+    const bool handled = InteractiveWidget::onMouseMove(e);
+    if (!wasOver && isMouseOver()) {
+        if (auto* menu = dynamic_cast<Menu*>(getParent())) menu->showSubmenu(this, false);
+    }
+    return handled;
 }
 
 bool MenuItem::onMouseButtonUp(const UIMouseEvent& e) {

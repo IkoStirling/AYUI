@@ -42,8 +42,7 @@ public:
     // the Enter activation side effect.
     int  getHoveredIndex() const { return _hoveredIndex; }
 
-    // Submenu arrow on the given item — sets MenuItem::setSubmenu and
-    // adds `sub` to our owned-children list so it ships with us.
+    // The menu owns `sub` and opens it from the item by pointer or keyboard.
     void attachSubmenu(MenuItem* item, Menu* sub);
 
     // Visibility. close() soft-unmounts (MenuBar keeps Menu* alive).
@@ -122,6 +121,10 @@ public:
     void tick(float dt) override;
 
 private:
+    friend class MenuItem;
+    bool showSubmenu(MenuItem* item, bool focus);
+    void hideSubmenus(Menu* keep = nullptr);
+    Menu* rootMenu();
     void layoutItems();
     void ensureScrollBar();
     void syncScrollBar();

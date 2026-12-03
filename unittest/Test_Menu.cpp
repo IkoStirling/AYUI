@@ -91,6 +91,44 @@ TEST_CASE(menu_activate_closes_menu) {
     ui.shutdown();
 }
 
+TEST_CASE(menu_submenu_opens_by_pointer_and_routes_input_outside_parent) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(530, 220);
+    Widget host;
+    auto* menu = new Menu();
+    auto* recent = menu->addItem(L"Recent projects");
+    auto* submenu = new Menu();
+    auto* project = submenu->addItem(L"Project A");
+    int opened = 0;
+    project->setOnActivate([&] { ++opened; });
+    menu->attachSubmenu(recent, submenu);
+    menu->open(&host, {310, 30});
+    ui.update(0.2f);
+
+    const auto center = [](const FRectangle& rect) { return (rect.getMin() + rect.getMax()) * 0.5f; };
+    const auto itemPoint = center(recent->getWorldBounds());
+    ui.onMouseMove(itemPoint.x, itemPoint.y);
+    CHECK(submenu->isOpen());
+    CHECK(submenu->getWorldBounds().maxX <= menu->getWorldBounds().minX + 1.0f);
+    const auto projectPoint = center(project->getWorldBounds());
+    CHECK(menu->hitTest(projectPoint) == project);
+    ui.render();
+    bool drawn = false;
+    for (const auto& call : renderer.getDrawCalls()) {
+        drawn |= call.type == MockRenderer::DrawCall::Type::Text && call.text == L"Project A";
+    }
+    CHECK(drawn);
+    ui.onMouseMove(projectPoint.x, projectPoint.y);
+    ui.onMouseButtonDown(projectPoint.x, projectPoint.y, 0);
+    ui.onMouseButtonUp(projectPoint.x, projectPoint.y, 0);
+    CHECK(opened == 1);
+    CHECK(!menu->isOpen());
+    CHECK(!submenu->isOpen());
+    ui.shutdown();
+}
+
 TEST_CASE(menu_keyboard_activation_runs_item_callback_and_closes) {
     MockRenderer backend;
     UIManager ui;

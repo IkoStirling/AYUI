@@ -140,6 +140,7 @@ public:
     // Override click handling — MENUS DON'T TOGGLE SELECTION. They just
     // fire the activate callback and let the menu close.
     bool handleClick() override;
+    bool onMouseMove(const UIMouseEvent& e) override;
     bool onMouseButtonUp(const UIMouseEvent& e) override;
 
     void onRender(IRenderBackend& renderer) override;
