@@ -15,6 +15,8 @@ using nlohmann::json;
 
 namespace {
 
+constexpr size_t kMaximumComponents = 1024;
+
 bool fail(std::string* error, const std::string& message) {
     if (error != nullptr) *error = message;
     return false;
@@ -29,6 +31,50 @@ std::string sourceRevision(const std::string& canonicalJson) {
     std::ostringstream encoded;
     encoded << std::hex << std::setfill('0') << std::setw(16) << value;
     return encoded.str();
+}
+
+void bindOverride(LayoutComponentOverride& overrideValue, const json& source) {
+    if (source.is_null() || !overrideValue.targetWidgetId.empty()) return;
+    json::json_pointer ancestor(overrideValue.path);
+    if (!source.contains(ancestor)) return;
+    for (;;) {
+        const auto& node = source.at(ancestor);
+        if (node.is_object() && node.contains("type")) {
+            overrideValue.targetWidgetId = node.value("id", std::string{});
+            if (!overrideValue.targetWidgetId.empty()) {
+                overrideValue.pathWithinWidget = overrideValue.path.substr(ancestor.to_string().size());
+            }
+            return;
+        }
+        if (ancestor.empty()) return;
+        ancestor.pop_back();
+    }
+}
+
+void findWidgetPaths(const json& node, const json::json_pointer& path,
+                     const std::string& id, std::vector<json::json_pointer>& found) {
+    if (found.size() > 1u) return;
+    if (node.is_object()) {
+        const auto field = node.find("id");
+        if (node.contains("type") && field != node.end() && field->is_string() && *field == id) {
+            found.push_back(path);
+        }
+        for (auto it = node.begin(); it != node.end(); ++it) {
+            findWidgetPaths(it.value(), path / it.key(), id, found);
+        }
+    } else if (node.is_array()) {
+        for (size_t index = 0; index < node.size(); ++index) {
+            findWidgetPaths(node[index], path / index, id, found);
+        }
+    }
+}
+
+bool goesThroughArray(const json& source, json::json_pointer path) {
+    while (!path.empty()) {
+        path.pop_back();
+        if (source.contains(path) && source.at(path).is_array()) return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -98,6 +144,7 @@ bool LayoutComponentLibrary::defineJson(
         if (found != _components.end() && found->id == normalized.id) {
             *found = std::move(normalized);
         } else {
+            if (_components.size() >= kMaximumComponents) return fail(error, "Component library contains too many entries");
             _components.insert(found, std::move(normalized));
         }
         return true;
@@ -138,6 +185,7 @@ bool LayoutComponentLibrary::createInstance(
     outInstance = {};
     outInstance.componentId = definition->id;
     outInstance.sourceRevision = definition->sourceRevision;
+    outInstance.sourceWidgetJson = definition->widgetJson;
     return true;
 }
 
@@ -154,10 +202,33 @@ LayoutComponentMaterialization LayoutComponentLibrary::materialize(
     result.sourceChanged = !instance.sourceRevision.empty()
         && instance.sourceRevision != definition->sourceRevision;
     try {
-        json widget = json::parse(definition->widgetJson);
-        for (const LayoutComponentOverride& overrideValue : instance.overrides) {
+        const json source = json::parse(definition->widgetJson);
+        const json original = instance.sourceWidgetJson.empty()
+            ? json() : json::parse(instance.sourceWidgetJson);
+        json widget = source;
+        for (auto overrideValue : instance.overrides) {
             try {
-                const json::json_pointer pointer(overrideValue.path);
+                bindOverride(overrideValue, original);
+                json::json_pointer pointer(overrideValue.path);
+                if (!overrideValue.targetWidgetId.empty()) {
+                    std::vector<json::json_pointer> found;
+                    findWidgetPaths(source, json::json_pointer{std::string{}}, overrideValue.targetWidgetId, found);
+                    if (found.size() != 1u) {
+                        result.conflicts.push_back("Override Widget is missing or ambiguous: " + overrideValue.targetWidgetId);
+                        continue;
+                    }
+                    const auto& target = source.at(found.front());
+                    const json::json_pointer local(overrideValue.pathWithinWidget);
+                    if (result.sourceChanged && goesThroughArray(target, local)) {
+                        result.conflicts.push_back("Override indexes a changed list: " + overrideValue.path);
+                        continue;
+                    }
+                    pointer = found.front() / local;
+                } else if ((result.sourceChanged || instance.sourceRevision.empty())
+                    && goesThroughArray(source, pointer)) {
+                    result.conflicts.push_back("Override needs a stable Widget ID after a source change: " + overrideValue.path);
+                    continue;
+                }
                 if (!widget.contains(pointer)) {
                     result.conflicts.push_back(
                         "Override target no longer exists: " + overrideValue.path);
@@ -187,7 +258,12 @@ LayoutComponentMaterialization LayoutComponentLibrary::rebase(
     LayoutComponentInstance& instance) const {
     LayoutComponentMaterialization result = materialize(instance);
     if (result.widget != nullptr && result.conflicts.empty()) {
+        if (!instance.sourceWidgetJson.empty()) {
+            const json original = json::parse(instance.sourceWidgetJson);
+            for (auto& overrideValue : instance.overrides) bindOverride(overrideValue, original);
+        }
         instance.sourceRevision = result.appliedRevision;
+        instance.sourceWidgetJson = find(instance.componentId)->widgetJson;
     }
     return result;
 }
@@ -227,7 +303,7 @@ bool LayoutComponentLibrary::deserialize(const std::string& jsonText,
         if (!root.contains("components") || !root["components"].is_array()) {
             return fail(error, "Component library requires a components array");
         }
-        if (root["components"].size() > 1024u) {
+        if (root["components"].size() > kMaximumComponents) {
             return fail(error, "Component library contains too many entries");
         }
         LayoutComponentLibrary decoded;
@@ -265,11 +341,19 @@ bool LayoutComponentLibrary::deserialize(const std::string& jsonText,
 std::string LayoutComponentLibrary::serializeInstance(
     const LayoutComponentInstance& instance, bool pretty) {
     json overrides = json::array();
-    for (const LayoutComponentOverride& overrideValue : instance.overrides) {
-        overrides.push_back({
+    const json original = instance.sourceWidgetJson.empty()
+        ? json() : json::parse(instance.sourceWidgetJson);
+    for (auto overrideValue : instance.overrides) {
+        bindOverride(overrideValue, original);
+        json item = {
             {"path", overrideValue.path},
             {"value", json::parse(overrideValue.valueJson)},
-        });
+        };
+        if (!overrideValue.targetWidgetId.empty()) {
+            item["targetWidgetId"] = overrideValue.targetWidgetId;
+            item["pathWithinWidget"] = overrideValue.pathWithinWidget;
+        }
+        overrides.push_back(std::move(item));
     }
     const json encoded = {
         {"format", "AYUIComponentInstance"},
@@ -313,7 +397,13 @@ bool LayoutComponentLibrary::deserializeInstance(
             } catch (const std::exception&) {
                 return fail(error, "Component override path is not a JSON Pointer");
             }
-            decoded.overrides.push_back({path, entry["value"].dump()});
+            const auto widgetId = entry.value("targetWidgetId", std::string{});
+            const auto relative = entry.value("pathWithinWidget", std::string{});
+            if (!widgetId.empty()) {
+                if (!entry.contains("pathWithinWidget")) return fail(error, "Component override target has no relative path");
+                (void)json::json_pointer(relative);
+            }
+            decoded.overrides.push_back({path, entry["value"].dump(), widgetId, relative});
         }
         outInstance = std::move(decoded);
         return true;

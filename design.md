@@ -794,6 +794,11 @@ Widget 子树 JSON，插入时立即展开并重新生成整棵子树 ID；实�
 旧 root-only 文件保持字节结构兼容；生产 Loader 忽略 `reusable` 并只构建 `root`，模板管理不进入
 AYUI runtime 的对象生命周期。
 
+本地可复用块和项目组件创建与读取使用相同的 256/1024 条上限，达到上限后仍可更新已有条目。
+组件覆写随稳定 Widget ID 重定位；旧覆写在源修订改变后遇到无法确认位置的索引时报告冲突。
+Grid 插入和重排保留跨度并跳过被覆盖的槽。切换主题前确认丢弃未保存内容，纹理刷新会重新查询
+现有预览使用的宿主资源路径。
+
 响应式布局采用父级逻辑宽度查询，而不是全局窗口查询，使嵌套工具面板和 RenderTarget 内 UI 也能
 独立响应。规则区间使用 `[minWidth, maxWidth)`，`maxWidth <= 0` 表示无上界；第一个匹配规则可覆盖
 effective visibility，并可为非 layout-managed Widget 替换 AnchorLayout。authored visibility 和基础
@@ -808,7 +813,8 @@ repeat/yoyo/importance；`UILayoutLoader` 构建完 Widget ID 索引后再生成
 `AnimationTimeline`。Designer 的结构化面板负责新建 clip、绑定当前单选 Widget、捕获当前属性值和
 确定性 scrub。`AnimationTimeline::seek()` 只采样第一轮且不改变 Idle/Running/Paused 状态；Session
 在首次 scrub 前保存轨道涉及的 authored 属性，后续 scrub 先还原这些属性，Reset 后也恢复基线，因此
-预览不会重建 Widget 树、累积误差或污染保存结果。Widget ID 重命名通过 library 预检后原子重定向
+预览不会重建 Widget 树、累积误差或污染保存结果。拖动关键帧经过已占用时间时保留原有关键帧；
+删除 Widget 前结束预览并恢复作者值。Widget ID 重命名通过 library 预检后原子重定向
 全部相关轨道，避免编辑
 身份字段后静默断链。Validation 对缺失目标、空/单关键帧以及 Anchor/容器拥有的几何轨道
 给出诊断。事件触发图不混入这一数据闭环。

@@ -347,17 +347,46 @@ bool rebuildDesignerGrid(GridPanel* grid, Widget* inserted,
                          size_t insertIndex) {
     if (grid == nullptr || inserted == nullptr) return false;
 
-    std::vector<DesignerGridEntry> entries =
-        collectDesignerGridEntries(grid, inserted);
+    std::vector<DesignerGridEntry> entries = collectDesignerGridEntries(grid);
+    DesignerGridEntry moved{inserted};
+    const auto existing = std::find_if(entries.begin(), entries.end(),
+        [&](const DesignerGridEntry& entry) { return entry.widget == inserted; });
+    if (existing != entries.end()) {
+        moved = *existing;
+        entries.erase(existing);
+    }
     if (insertIndex > entries.size()) insertIndex = entries.size();
-    entries.insert(entries.begin() + static_cast<std::ptrdiff_t>(insertIndex),
-                   DesignerGridEntry{inserted});
+    entries.insert(entries.begin() + static_cast<std::ptrdiff_t>(insertIndex), moved);
 
     int columns = grid->getColumnCount();
     int rows = grid->getRowCount();
     if (columns <= 0) columns = 2;
     if (rows <= 0) rows = 2;
-    while (rows * columns < static_cast<int>(entries.size())) ++rows;
+    std::vector<std::vector<bool>> occupied(static_cast<size_t>(rows), std::vector<bool>(columns));
+    std::vector<std::pair<int, int>> anchors;
+    anchors.reserve(entries.size());
+    int index = 0;
+    for (const auto& entry : entries) {
+        const int width = std::min(entry.colSpan, columns);
+        for (;; ++index) {
+            const int row = index / columns;
+            const int col = index % columns;
+            if (col + width > columns) continue;
+            const int endRow = row + entry.rowSpan;
+            occupied.resize(std::max(occupied.size(), static_cast<size_t>(endRow)), std::vector<bool>(columns));
+            bool fits = true;
+            for (int r = row; r < endRow && fits; ++r) {
+                for (int c = col; c < col + width; ++c) fits &= !occupied[r][c];
+            }
+            if (!fits) continue;
+            for (int r = row; r < endRow; ++r) {
+                for (int c = col; c < col + width; ++c) occupied[r][c] = true;
+            }
+            anchors.emplace_back(row, col);
+            ++index;
+            break;
+        }
+    }
 
     // Capture first, then detach every occupied cell. Re-applying the
     // captured metadata preserves authored spans/alignment while assigning
@@ -367,12 +396,11 @@ bool rebuildDesignerGrid(GridPanel* grid, Widget* inserted,
             if (grid->getCell(row, col) != nullptr) grid->clearCell(row, col);
         }
     }
-    grid->setRowCount(rows);
+    grid->setRowCount(static_cast<int>(occupied.size()));
     grid->setColumnCount(columns);
     for (size_t i = 0; i < entries.size(); ++i) {
         DesignerGridEntry& entry = entries[i];
-        const int row = static_cast<int>(i) / columns;
-        const int col = static_cast<int>(i) % columns;
+        const auto [row, col] = anchors[i];
         entry.widget->setLayoutPositionManaged(true);
         entry.widget->setLayoutSizeManaged(true);
         grid->setCell(row, col, entry.widget, entry.rowSpan, entry.colSpan,
@@ -888,22 +916,21 @@ void LayoutEditorSession::retranslateChrome()
     _ui->layout();
 }
 
-void LayoutEditorSession::confirmUnsavedOpen() {
+void LayoutEditorSession::confirmUnsavedOpen(const std::wstring& message, std::function<void()> discard) {
+    if (_ui == nullptr || (_openConfirmation && _openConfirmation->isOpen())) return;
     auto active = UIManager::pushActive(_ui);
     if (!_openConfirmation) {
         _openConfirmation = std::make_unique<ModalDialog>();
         _openConfirmation->setId("designer_unsaved_open");
-        auto* message = new TextLabel();
-        message->setText(localizedText("ui.editor.ui_designer.open_unsaved",
-            L"Discard unsaved changes before opening another layout?"));
-        _openConfirmation->setBodyContentOwned(message);
+        _openConfirmation->setBodyContentOwned(new TextLabel());
         _openConfirmation->setAcceptText(localizedText(
             "ui.editor.ui_designer.open_discard", L"Discard"));
-        _openConfirmation->setOnResult([this](int result) {
-            if (result == ModalDialog::Ok) _deferred = DeferredAction::OpenConfirmed;
-        });
-        _openConfirmation->fitAndCenterInViewport(_ui->getClientSize());
     }
+    static_cast<TextLabel*>(_openConfirmation->getBodyContent())->setText(message);
+    _openConfirmation->setOnResult([discard = std::move(discard)](int result) {
+        if (result == ModalDialog::Ok) discard();
+    });
+    _openConfirmation->fitAndCenterInViewport(_ui->getClientSize());
     _ui->cancelPendingPopupClose(_openConfirmation.get());
     _openConfirmation->openModal();
 }
@@ -921,7 +948,9 @@ void LayoutEditorSession::pumpDeferred(float deltaSeconds) {
         _ui->setFocus(nullptr);
         endPropertyMutation();
         if (isDirty()) {
-            confirmUnsavedOpen();
+            confirmUnsavedOpen(localizedText("ui.editor.ui_designer.open_unsaved",
+                L"Discard unsaved changes before opening another layout?"),
+                [this] { _deferred = DeferredAction::OpenConfirmed; });
             break;
         }
         [[fallthrough]];
@@ -1237,6 +1266,18 @@ bool LayoutEditorSession::removeExternalComponent(const std::string& id) {
 }
 
 bool LayoutEditorSession::openThemeDocument(const std::string& path) {
+    if (path.empty()) return false;
+    if (_themeDocumentDirty) {
+        setStatus(L"The current theme has unsaved changes");
+        confirmUnsavedOpen(localizedText("ui.editor.ui_designer.open_theme_unsaved",
+            L"Discard unsaved changes before opening another theme?"),
+            [this, path] { loadThemeDocument(path); });
+        return false;
+    }
+    return loadThemeDocument(path);
+}
+
+bool LayoutEditorSession::loadThemeDocument(const std::string& path) {
     const std::string encoded = readFileToString(path);
     if (encoded.empty()) {
         setStatus(L"Theme file could not be read");
@@ -1993,6 +2034,13 @@ int LayoutEditorSession::updateAnimationKeyframeDrag(float timeMs) {
                   nextTime) < 0.001f) {
         return _animationKeyDragKey;
     }
+    // A pointer sample may coincide with a key while crossing its time.
+    // The model's explicit move command can replace a key; dragging cannot.
+    if (std::any_of(keys.begin(), keys.end(), [&](const auto& key) {
+            return std::fabs(key.timeMs - nextTime) < 0.001f;
+        })) {
+        return _animationKeyDragKey;
+    }
     const int moved = _animationLibrary.moveKeyframeTime(
         _animationKeyDragClip, _animationKeyDragTrack,
         _animationKeyDragKey, nextTime);
@@ -2060,10 +2108,11 @@ void LayoutEditorSession::refreshTextureResources() {
             entries = _textureResourceProvider();
         } catch (...) {
             setStatus(L"Texture resource scan failed");
+            return;
         }
     }
     _textureCatalog.setEntries(std::move(entries));
-    rehydrateRuntimePresentation(_docRoot);
+    rehydrateRuntimePresentation(_docRoot, true);
     syncTextureBrowser();
     refreshValidation();
 }
@@ -3373,7 +3422,7 @@ void LayoutEditorSession::restoreDocumentInteraction(Widget* root) {
     walk(root);
 }
 
-void LayoutEditorSession::rehydrateRuntimePresentation(Widget* root) {
+void LayoutEditorSession::rehydrateRuntimePresentation(Widget* root, bool refreshExisting) {
     if (root == nullptr || !_texturePreviewLoader) {
         return;
     }
@@ -3381,7 +3430,7 @@ void LayoutEditorSession::rehydrateRuntimePresentation(Widget* root) {
         if (node == nullptr || isEditorOverlay(node)) return;
         if (auto* image = dynamic_cast<Image*>(node)) {
             const std::string textureName = image->getTextureName();
-            if (!textureName.empty() && !image->hasTexture()) {
+            if (!textureName.empty() && (refreshExisting || !image->hasTexture())) {
                 ImageTextureHandle preview = _texturePreviewLoader(
                     _textureCatalog.resolvePreviewPath(textureName));
                 if (preview.isValid()) {
@@ -4103,6 +4152,8 @@ void LayoutEditorSession::deleteSelected() {
         return da > db;
     });
 
+    endAnimationKeyframeDrag();
+    stopAnimationPreview();
     pushUndo(LayoutEditKind::Delete, "Delete selection");
     _dragMode = DragMode::None;
     _dragTarget = nullptr;

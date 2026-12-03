@@ -13,6 +13,8 @@ using nlohmann::json;
 
 namespace {
 
+constexpr size_t kMaximumReusableBlocks = 256;
+
 bool fail(std::string* error, const std::string& message) {
     if (error != nullptr) *error = message;
     return false;
@@ -63,6 +65,7 @@ bool LayoutReuseLibrary::defineJson(const std::string& name,
         if (found != _blocks.end() && found->name == name) {
             found->widgetJson = normalized;
         } else {
+            if (_blocks.size() >= kMaximumReusableBlocks) return fail(error, "Too many reusable blocks");
             _blocks.insert(found, LayoutReusableBlock{name, normalized});
         }
         return true;
@@ -154,7 +157,7 @@ bool LayoutReuseLibrary::decodeDocument(
         if (document.contains("reusable")) {
             if (!document["reusable"].is_object())
                 return fail(error, "Layout reusable field must be an object");
-            if (document["reusable"].size() > 256u)
+            if (document["reusable"].size() > kMaximumReusableBlocks)
                 return fail(error, "Layout contains too many reusable blocks");
             for (auto it = document["reusable"].begin();
                  it != document["reusable"].end(); ++it) {

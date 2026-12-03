@@ -210,6 +210,7 @@ public:
     const LayoutComponentLibrary& externalComponentLibrary() const {
         return _externalComponentLibrary;
     }
+    /// Returns true if loaded immediately. Pending discard confirmation retains the current document.
     bool openThemeDocument(const std::string& path);
     bool saveThemeDocument();
     const std::string& themeDocumentPath() const { return _themeDocumentPath; }
@@ -337,7 +338,8 @@ private:
     };
 
     void wireChrome();
-    void confirmUnsavedOpen();
+    void confirmUnsavedOpen(const std::wstring& message, std::function<void()> discard);
+    bool loadThemeDocument(const std::string& path);
     Widget* findChromeById(const std::string& id) const;
     void clearDocument();
     void setDocumentRoot(Widget* root);
@@ -350,7 +352,7 @@ private:
     math::FRectangle documentToScreen(const math::FRectangle& bounds) const;
     void freezeDocumentInteraction(Widget* root);
     void restoreDocumentInteraction(Widget* root);
-    void rehydrateRuntimePresentation(Widget* root);
+    void rehydrateRuntimePresentation(Widget* root, bool refreshExisting = false);
     void setStatus(const std::wstring& text);
     std::wstring localizedText(std::string_view key,
                                std::wstring_view fallback) const;

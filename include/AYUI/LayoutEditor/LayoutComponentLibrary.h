@@ -26,12 +26,17 @@ struct LayoutComponentOverride {
     // One complete JSON value. Keeping it encoded avoids coupling the
     // authoring model to nlohmann::json in the public interface.
     std::string valueJson;
+    std::string targetWidgetId;
+    std::string pathWithinWidget;
 };
 
 struct LayoutComponentInstance {
     std::string componentId;
     std::string sourceRevision;
     std::vector<LayoutComponentOverride> overrides;
+    // Original source used to bind newly authored pointer overrides. The
+    // instance file persists only each override's identity and relative path.
+    std::string sourceWidgetJson;
 };
 
 struct LayoutComponentMaterialization {

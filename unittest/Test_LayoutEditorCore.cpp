@@ -213,6 +213,212 @@ TEST_CASE(opening_a_layout_from_the_menu_confirms_unsaved_edits) {
     ui.shutdown();
 }
 
+TEST_CASE(theme_switch_requires_discard_confirmation) {
+    ayt::test::ScratchDirectory scratch("layout-theme-open-dirty");
+    const auto first = scratch.path() / "first.theme.json";
+    const auto second = scratch.path() / "second.theme.json";
+    std::ofstream(first) << R"({"tokens":{"space":{"md":8}}})";
+    std::ofstream(second) << R"({"tokens":{"space":{"md":12}}})";
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(1360, 820);
+    const auto chrome = std::filesystem::path(AYUI_SOURCE_DIR) / "../../EngineAssets/AYUI/ui/layout_editor.ui.json";
+    if (!ui.loadLayout(chrome.lexically_normal().string())) { CHECK(false); return; }
+    LayoutEditorSession session;
+    if (!session.attach(ui, ui.root())) { CHECK(false); return; }
+    CHECK(session.openThemeDocument(first.string()));
+    auto* key = dynamic_cast<TextInput*>(ui.findById("theme_token_key"));
+    auto* value = dynamic_cast<TextInput*>(ui.findById("theme_token_value"));
+    auto* apply = dynamic_cast<Button*>(ui.findById("btn_theme_token_apply"));
+    CHECK(key != nullptr && value != nullptr && apply != nullptr);
+    if (!key || !value || !apply) return;
+    key->setText(L"space.md");
+    value->setText(L"24");
+    const auto bounds = apply->getWorldBounds();
+    const UIMouseEvent click((bounds.getMin() + bounds.getMax()) * 0.5f, 0);
+    apply->onMouseButtonDown(click);
+    apply->onMouseButtonUp(click);
+    CHECK_FLOAT_EQ(session.themeEditorModel().buildPreviewTheme().getFloatToken("space.md"), 24, 0.001f);
+    CHECK(!session.openThemeDocument(second.string()));
+    CHECK(session.themeDocumentPath() == first.string());
+    ModalDialog* confirmation = nullptr;
+    for (Widget* widget : ui.getOverlayRoot()->getChildren()) {
+        if (widget->getId() == "designer_unsaved_open") confirmation = dynamic_cast<ModalDialog*>(widget);
+    }
+    CHECK_NOT_NULL(confirmation);
+    if (!confirmation) return;
+    confirmation->rejectDialog();
+    CHECK_FLOAT_EQ(session.themeEditorModel().buildPreviewTheme().getFloatToken("space.md"), 24, 0.001f);
+    CHECK(!session.openThemeDocument(second.string()));
+    confirmation->acceptDialog();
+    CHECK(session.themeDocumentPath() == second.string());
+    CHECK_FLOAT_EQ(session.themeEditorModel().buildPreviewTheme().getFloatToken("space.md"), 12, 0.001f);
+}
+
+TEST_CASE(component_and_reusable_libraries_reject_entries_beyond_read_limits) {
+    const std::string button = R"({"type":"Button","id":"button"})";
+    LayoutReuseLibrary reusable;
+    LayoutComponentLibrary components;
+    bool reusableAccepted = true;
+    bool componentsAccepted = true;
+    for (int i = 0; i < 256; ++i) reusableAccepted &= reusable.defineJson("block" + std::to_string(i), button);
+    for (int i = 0; i < 1024; ++i) {
+        componentsAccepted &= components.defineJson({"part" + std::to_string(i), {}, {}, {}, {}, button});
+    }
+    CHECK(reusableAccepted && componentsAccepted);
+    CHECK(!reusable.defineJson("overflow", button));
+    CHECK(!components.defineJson({"overflow", {}, {}, {}, {}, button}));
+    CHECK(reusable.defineJson("block100", button));
+    CHECK(components.defineJson({"part100", {}, {}, {}, {}, button}));
+    Panel root;
+    LayoutReuseLibrary reopenedReusable;
+    std::string documentRoot;
+    CHECK(reopenedReusable.decodeDocument(reusable.encodeDocument(&root, false), documentRoot));
+    CHECK(reopenedReusable.blocks().size() == 256u);
+    LayoutComponentLibrary reopenedComponents;
+    CHECK(reopenedComponents.deserialize(components.serialize(false)));
+    CHECK(reopenedComponents.size() == 1024u);
+}
+
+TEST_CASE(component_override_keeps_its_widget_through_reorder_and_rebase) {
+    LayoutComponentLibrary library;
+    const std::string original = R"({"type":"Panel","children":[{"type":"Button","id":"primary","text":"Confirm"},
+       {"type":"Button","id":"secondary","text":"Cancel"}]})";
+    const std::string reordered = R"({"type":"Panel","children":[{"type":"Button","id":"secondary","text":"Cancel"},
+       {"type":"Button","id":"primary","text":"Confirm"}]})";
+    CHECK(library.defineJson({"dialog", {}, {}, {}, {}, original}));
+    LayoutComponentInstance instance;
+    CHECK(library.createInstance("dialog", instance));
+    instance.overrides.push_back({"/children/0/text", "\"Proceed\""});
+    LayoutComponentInstance reopened;
+    CHECK(LayoutComponentLibrary::deserializeInstance(LayoutComponentLibrary::serializeInstance(instance), reopened));
+    auto legacy = reopened;
+    legacy.overrides.front().targetWidgetId.clear();
+    legacy.overrides.front().pathWithinWidget.clear();
+    const auto oldRevision = legacy.sourceRevision;
+    CHECK(library.defineJson({"dialog", {}, {}, {}, {}, reordered}));
+    const auto conflict = library.rebase(legacy);
+    CHECK(conflict.widget == nullptr && !conflict.conflicts.empty());
+    CHECK(legacy.sourceRevision == oldRevision);
+    for (auto result : {library.rebase(reopened), library.materialize(reopened)}) {
+        CHECK(result.widget != nullptr && result.conflicts.empty());
+        if (!result.widget) continue;
+        const auto& kids = result.widget->getChildren();
+        auto* secondary = dynamic_cast<Button*>(kids.at(0));
+        auto* primary = dynamic_cast<Button*>(kids.at(1));
+        CHECK(secondary && secondary->getId() == "secondary" && secondary->getText() == L"Cancel");
+        CHECK(primary && primary->getId() == "primary" && primary->getText() == L"Proceed");
+        destroyWidgetTree(result.widget);
+    }
+}
+
+TEST_CASE(designer_grid_insertion_skips_spanned_slots) {
+    ayt::test::ScratchDirectory scratch("layout-grid-span-insert");
+    const auto file = scratch.path() / "grid.ui.json";
+    std::ofstream(file) << R"({"type":"GridPanel","id":"grid","rowCount":2,"columnCount":2,
+        "size":{"w":240,"h":160},"cells":[{"row":0,"col":0,"colSpan":2,
+        "content":{"id":"span","type":"Button"}}]})";
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(1360, 820);
+    const auto chrome = std::filesystem::path(AYUI_SOURCE_DIR) / "../../EngineAssets/AYUI/ui/layout_editor.ui.json";
+    if (!ui.loadLayout(chrome.lexically_normal().string())) { CHECK(false); return; }
+    LayoutEditorSession session;
+    if (!session.attach(ui, ui.root()) || !session.open(file.string())) { CHECK(false); return; }
+    auto* grid = dynamic_cast<GridPanel*>(session.documentRoot());
+    CHECK_NOT_NULL(grid);
+    if (!grid) return;
+    session.select(grid);
+    session.addWidget("Button");
+    const auto* first = grid->findCell(0, 0);
+    auto* newButton = grid->getCell(1, 0);
+    CHECK(first != nullptr && first->widget->getId() == "span" && first->colSpan == 2);
+    CHECK(grid->getCell(0, 1) == nullptr);
+    CHECK(newButton != nullptr && newButton == session.selected());
+    if (first && newButton) CHECK(first->widget->getWorldBounds().maxY <= newButton->getWorldBounds().minY);
+}
+
+TEST_CASE(designer_texture_refresh_replaces_existing_preview_for_the_same_key) {
+    ayt::test::ScratchDirectory scratch("layout-texture-refresh");
+    const auto file = scratch.path() / "image.ui.json";
+    std::ofstream(file) << R"({"type":"Image","id":"preview","textureName":"sealed.preview.unique"})";
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(1360, 820);
+    const auto chrome = std::filesystem::path(AYUI_SOURCE_DIR) / "../../EngineAssets/AYUI/ui/layout_editor.ui.json";
+    if (!ui.loadLayout(chrome.lexically_normal().string())) { CHECK(false); return; }
+    int oldTexture = 1;
+    int newTexture = 2;
+    int calls = 0;
+    std::string previewPath = "old.png";
+    LayoutEditorSession session;
+    if (!session.attach(ui, ui.root())) { CHECK(false); return; }
+    session.setTextureResourceProvider([&] {
+        return std::vector<LayoutTextureResource>{{"sealed.preview.unique", L"Preview", previewPath}};
+    });
+    session.setTexturePreviewLoader([&](const std::string& path) {
+        ++calls;
+        ImageTextureHandle texture;
+        texture.handle = path == "old.png" ? &oldTexture : &newTexture;
+        texture.width = texture.height = 16;
+        return texture;
+    });
+    CHECK(session.open(file.string()));
+    auto* image = dynamic_cast<Image*>(session.documentRoot());
+    CHECK_NOT_NULL(image);
+    if (!image) return;
+    CHECK(image->getTexture().handle == &oldTexture);
+    const int before = calls;
+    previewPath = "new.png";
+    session.refreshTextureResources();
+    CHECK(calls > before);
+    CHECK(image->getTexture().handle == &newTexture);
+    CHECK(image->getTextureName() == "sealed.preview.unique");
+}
+
+TEST_CASE(designer_animation_drag_crosses_distinct_keys_and_stops_before_target_delete) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(1360, 820);
+    const auto chrome = std::filesystem::path(AYUI_SOURCE_DIR) / "../../EngineAssets/AYUI/ui/layout_editor.ui.json";
+    if (!ui.loadLayout(chrome.lexically_normal().string())) { CHECK(false); return; }
+    LayoutEditorSession session;
+    if (!session.attach(ui, ui.root())) { CHECK(false); return; }
+    session.addWidget("Button");
+    CHECK_NOT_NULL(session.selected());
+    if (!session.selected()) return;
+    const auto target = session.selected()->getId();
+    CHECK(session.createAnimationClip("Motion"));
+    CHECK(session.addAnimationTrack(0, UIAnimationProperty::Opacity));
+    CHECK(session.captureAnimationKeyframe(0, 0, 0.0f, AnimationCurve::Linear));
+    session.selected()->setOpacity(0.4f);
+    CHECK(session.captureAnimationKeyframe(0, 0, 100.0f, AnimationCurve::Linear));
+    CHECK(session.beginAnimationKeyframeDrag(0, 0, 0));
+    CHECK(session.updateAnimationKeyframeDrag(100.0f) == 0);
+    CHECK(session.updateAnimationKeyframeDrag(160.0f) == 1);
+    session.endAnimationKeyframeDrag();
+    const auto& keys = session.animationLibrary().clips().at(0).tracks.at(0).keyframes;
+    CHECK(keys.size() == 2u);
+    if (keys.size() == 2u) {
+        CHECK_FLOAT_EQ(keys[0].timeMs, 100.0f, 0.001f);
+        CHECK_FLOAT_EQ(keys[0].value.x, 0.4f, 0.001f);
+        CHECK_FLOAT_EQ(keys[1].timeMs, 160.0f, 0.001f);
+    }
+    CHECK(session.playAnimationPreview(0));
+    session.selectById(target);
+    session.deleteSelected();
+    CHECK(!session.isAnimationPreviewing());
+    CHECK(!session.isAnimationPreviewPlaying());
+    if (!session.isAnimationPreviewPlaying()) session.pumpDeferred(0.2f);
+    session.undo();
+    session.selectById(target);
+    CHECK(session.selected() != nullptr && session.selected()->getId() == target);
+}
+
 TEST_CASE(saving_with_a_focused_submitted_property_keeps_undo_and_redo) {
     ayt::test::ScratchDirectory scratch("layout-property-save-history");
     const auto path = (scratch.path() / "layout.ui.json").string();
