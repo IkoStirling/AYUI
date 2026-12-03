@@ -36,6 +36,19 @@ TEST_CASE(unicode_grapheme_combining_mark_is_one_cluster) {
     CHECK(a.clusters[1].textStart == 2u);
 }
 
+TEST_CASE(unicode_grapheme_keeps_japanese_thai_and_devanagari_edit_units) {
+    for (const std::wstring cluster : {L"\u304b\u3099", L"\u306f\u309a", L"\u0e01\u0e49",
+             L"\u0e01\u0e34\u0e48", L"\u0915\u094d\u0937", L"\u0915\u094d\u200d\u0937"}) {
+        const std::wstring text = cluster + L"x";
+        CHECK(analyzeUnicodeText(text).clusters.size() == 2u);
+        CHECK(nextGraphemeBoundary(text, 0) == cluster.size());
+        CHECK(previousGraphemeBoundary(text, cluster.size()) == 0u);
+    }
+    CHECK(nextGraphemeBoundary(L"\u0915\u094d\u200c\u0937", 0) == 3u);
+    CHECK(nextGraphemeBoundary(L"\u0915\u094d.\u0937", 0) == 2u);
+    CHECK(nextGraphemeBoundary(L"\u0915\u0937", 0) == 1u);
+}
+
 TEST_CASE(unicode_grapheme_emoji_zwj_sequence_is_one_cluster) {
     const std::wstring family = L"\U0001f469\u200d\U0001f4bb";
     const UnicodeTextAnalysis a = analyzeUnicodeText(family);

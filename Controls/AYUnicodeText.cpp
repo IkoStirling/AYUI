@@ -84,11 +84,16 @@ bool isExtend(uint32_t cp) {
         || inRange(cp, 0x0859u, 0x085bu)
         || inRange(cp, 0x08d3u, 0x0902u)
         || inRange(cp, 0x093au, 0x093cu)
-        || cp == 0x094du || inRange(cp, 0x0951u, 0x0957u)
+        || inRange(cp, 0x0941u, 0x0948u) || cp == 0x094du
+        || inRange(cp, 0x0951u, 0x0957u)
         || inRange(cp, 0x0962u, 0x0963u)
+        || cp == 0x0e31u || inRange(cp, 0x0e34u, 0x0e3au)
+        || inRange(cp, 0x0e47u, 0x0e4eu)
         || inRange(cp, 0x1ab0u, 0x1affu)
         || inRange(cp, 0x1dc0u, 0x1dffu)
+        || cp == 0x200cu
         || inRange(cp, 0x20d0u, 0x20ffu)
+        || inRange(cp, 0x3099u, 0x309au)
         || inRange(cp, 0xfe00u, 0xfe0fu)
         || inRange(cp, 0xfe20u, 0xfe2fu)
         || inRange(cp, 0x1f3fbu, 0x1f3ffu)
@@ -120,6 +125,26 @@ bool isExtendedPictographic(uint32_t cp) {
     return inRange(cp, 0x1f000u, 0x1faffu)
         || inRange(cp, 0x2600u, 0x27bfu)
         || inRange(cp, 0x2300u, 0x23ffu);
+}
+
+bool isDevanagariConsonant(uint32_t cp) {
+    return inRange(cp, 0x0915u, 0x0939u) || inRange(cp, 0x0958u, 0x095fu)
+        || inRange(cp, 0x0978u, 0x097fu);
+}
+
+bool joinsDevanagariConjunct(const std::vector<CodePoint>& cps, size_t index) {
+    if (!isDevanagariConsonant(cps[index].value)) return false;
+    // UAX #29 GB9c (Unicode 17): require a consonant and virama before the
+    // next consonant. ZWNJ extends the preceding cluster but blocks joining.
+    bool sawVirama = false;
+    while (index > 0) {
+        const uint32_t cp = cps[--index].value;
+        if (cp == 0x094du) sawVirama = true;
+        else if (cp == 0x200cu || (cp != 0x200du && !isExtend(cp))) {
+            return sawVirama && isDevanagariConsonant(cp);
+        }
+    }
+    return false;
 }
 
 enum class HangulClass { None, L, V, T, LV, LVT };
@@ -160,6 +185,7 @@ bool shouldJoinGrapheme(const std::vector<CodePoint>& cps, size_t index) {
     }
     if (isExtend(curr) || curr == 0x200du || isSpacingMark(curr)) return true;
     if (isPrepend(prev)) return true;
+    if (joinsDevanagariConjunct(cps, index)) return true;
 
     if (isExtendedPictographic(curr)) {
         size_t j = index;
