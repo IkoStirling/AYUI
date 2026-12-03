@@ -59,12 +59,19 @@ ColorPicker::ColorPicker()
     _hexInput->setLayoutSizeManaged(false);
     _hexInput->setStyleId("color_picker_input");
     _hexInput->setOnTextChanged([this](const std::wstring& text) {
-        if (!_syncingText) {
-            if (setHexCode(text, true) && _onColorCommitted) {
-                _onColorCommitted(_color);
-            }
+        math::FVector4 parsed;
+        if (_syncingText || !parseHexCode(text, parsed)) {
+            return;
+        }
+        // Six digits can still be followed by alpha. Keep the editing
+        // buffer and caret intact while applying each valid color.
+        applyColor(parsed, true, false);
+        if (_onColorCommitted) {
+            _onColorCommitted(_color);
         }
     });
+    _hexInput->setOnSubmit([this](const std::wstring&) { updateChildText(); });
+    _hexInput->setOnFocusLostNotify([this]() { updateChildText(); });
     addChildExternal(_hexInput);
 
     _eyedropperButton = new Button();
@@ -247,16 +254,26 @@ std::wstring ColorPicker::hexCode() const
 
 void ColorPicker::setColor(const math::FVector4& color, bool notify)
 {
+    applyColor(color, notify, true);
+}
+
+void ColorPicker::applyColor(const math::FVector4& color, bool notify,
+                             bool syncHexText)
+{
     const math::FVector4 clamped{
         clamp01(color.x), clamp01(color.y), clamp01(color.z),
         clamp01(color.w)};
     if (nearColor(_color, clamped)) {
-        updateChildText();
+        if (syncHexText) {
+            updateChildText();
+        }
         return;
     }
     _color = clamped;
     rgbToHsv(_color, _hue, _saturation, _value);
-    updateChildText();
+    if (syncHexText) {
+        updateChildText();
+    }
     markDirty();
     if (notify && _onColorChanged) {
         _onColorChanged(_color);

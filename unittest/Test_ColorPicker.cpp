@@ -1,6 +1,10 @@
 #include "AYTest.h"
 #include "fixtures/WidgetRoundTrip.h"
 #include "AYUI/ColorPicker.h"
+#include "AYUI/MockRenderer.h"
+#include "AYUI/TextInput.h"
+#include "AYUI/UIKeyCode.h"
+#include "AYUI/UIManager.h"
 #include "AYUI/WidgetSerializer.h"
 
 using namespace ayt::math;
@@ -45,6 +49,49 @@ TEST_CASE(ColorPickerNamedBanksRememberColors)
     CHECK_INT_EQ(picker.paletteBanks()[1].colors.size(), 1u);
     CHECK_TRUE(ColorPicker::formatHexCode(
         picker.paletteBanks()[1].colors[0]) == L"#804020FF");
+}
+
+TEST_CASE(ColorPickerHexDeviceInputPreservesAlphaDigits)
+{
+    MockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+    ColorPicker picker;
+    ui.root()->addChildExternal(&picker);
+    TextInput* hex = nullptr;
+    for (Widget* child : picker.getChildren()) {
+        if (auto* input = dynamic_cast<TextInput*>(child)) {
+            hex = input;
+            break;
+        }
+    }
+    CHECK_NOT_NULL(hex);
+    if (hex == nullptr) return;
+    int commits = 0;
+    picker.setOnColorCommitted([&](const FVector4&) { ++commits; });
+
+    ui.setFocus(hex);
+    hex->selectAll();
+    for (char digit : std::string("11223380")) {
+        ui.onDeviceChar(&digit, 1);
+    }
+    CHECK_TRUE(hex->getText() == L"11223380");
+    CHECK_TRUE(picker.hexCode() == L"#11223380");
+    CHECK_FLOAT_EQ(picker.color().w, 128.0f / 255.0f, 0.001f);
+    CHECK_INT_EQ(commits, 2);
+
+    CHECK_TRUE(ui.onKeyDown(UIKey_Enter));
+    CHECK_TRUE(hex->getText() == L"#11223380");
+    CHECK_INT_EQ(commits, 2);
+
+    hex->selectAll();
+    ui.onDeviceChar("aabbcc", 6);
+    CHECK_TRUE(hex->getText() == L"aabbcc");
+    CHECK_TRUE(picker.hexCode() == L"#AABBCCFF");
+    ui.setFocus(nullptr);
+    CHECK_TRUE(hex->getText() == L"#AABBCCFF");
+    CHECK_INT_EQ(commits, 3);
+    ui.shutdown();
 }
 
 TEST_CASE(ColorPickerRememberSlotReportsNewSwatch)

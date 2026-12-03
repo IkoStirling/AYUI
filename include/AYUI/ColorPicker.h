@@ -21,6 +21,8 @@ struct ColorPaletteBank {
 // IO: hosts can persist paletteBanks() wherever project/user preferences live.
 // It provides an HSV field, hue and alpha strips, hexadecimal input, named
 // swatch banks, and an eyedropper request hook.
+// The hex field applies valid RGB/RGBA edits while preserving the typed text
+// and caret. Enter or focus loss restores the canonical #RRGGBBAA display.
 class ColorPicker final : public CompoundWidget {
 public:
     ColorPicker();
@@ -96,6 +98,7 @@ private:
     math::FRectangle swatchRect(size_t index) const;
     size_t visibleSwatchCount() const;
     void updateFromPointer(const math::FVector2& point);
+    void applyColor(const math::FVector4& color, bool notify, bool syncHexText);
     void updateChildText();
     void rebuildPaletteNames();
     void emitPaletteChanged();

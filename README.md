@@ -31,7 +31,7 @@ preview/Layer pass 和后端动画明确拒绝；字体 CPU 测量服务仍需�
 - Widget 树、命中测试、事件冒泡、焦点、鼠标捕获、拖放和多窗口 `UIManager`
 - VBox/HBox、GridPanel、ScrollView、Splitter、自由布局 Anchor/Offset/Pivot 与约束辅助
 - Button、输入框、ListView、虚拟化 TileView、树、菜单、工具栏、状态栏、Tab、Modal、Tooltip 等控件
-- 通用 `ColorPicker`：HSV/透明度选择、十六进制输入、命名记忆色组及宿主拾色回调
+- 通用 `ColorPicker`：HSV/透明度选择、十六进制输入、命名记忆色组及宿主拾色回调。十六进制编辑保留输入和光标，有效 RGB/RGBA 即时应用，回车或移焦后显示 `#RRGGBBAA`
 - 独立 `AYUITimelineCore` / `AYUICurveEditor`：共享秒制时间变换、选择与 owner 契约，
   通用曲线画布和 Dope Sheet；不依赖 AYEditor 或动画资源，接入见 [curve-editor.md](docs/curve-editor.md)
 - DockArea/DockCard/DockOverlay、嵌套 dock tree、浮动卡片与布局持久化
