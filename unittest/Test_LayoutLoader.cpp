@@ -1082,6 +1082,56 @@ TEST_CASE(test_layout_loader_saves_animations_only_for_the_loaded_document) {
     destroyWidgetTree(roundtrip);
 }
 
+TEST_CASE(layout_loader_retranslates_active_i18n_and_preserves_edited_input) {
+    auto& i18n = I18n::get();
+    const std::string oldLanguage = i18n.getCurrentLanguage();
+    struct RestoreLanguage {
+        I18n& i18n;
+        const std::string& language;
+        ~RestoreLanguage() { i18n.clear(); i18n.setCurrentLanguage(language); }
+    } restore{i18n, oldLanguage};
+    i18n.clear();
+    const std::string table = R"({
+        "ui.review.save":{"fr":"Enregistrer","de":"Speichern"},
+        "ui.review.name":{"fr":"Nom","de":"Name"},
+        "ui.review.placeholder":{"fr":"Entrer","de":"Eingeben"},
+        "ui.review.choice":{"fr":"Choix","de":"Auswahl"},
+        "ui.review.missing":{"fr":"Premier"}
+    })";
+    CHECK(i18n.loadFromString(table.data(), table.size()));
+    i18n.setCurrentLanguage("fr");
+    UILayoutLoader loader;
+    loader.setI18n(&i18n);
+    Widget* root = loader.loadFromString(R"({"type":"Panel","children":[
+        {"type":"Button","id":"save","text":"Save","textKey":"ui.review.save"},
+        {"type":"Button","id":"missing","text":"Original","textKey":"ui.review.missing"},
+        {"type":"TextInput","id":"name","text":"Source","textKey":"ui.review.name",
+         "placeholder":"Enter","placeholderKey":"ui.review.placeholder"},
+        {"type":"ComboBox","id":"choices","items":["Choice","Value"],
+         "itemsKey":["ui.review.choice",""],"selectedIndex":1}
+    ]})");
+    auto* save = dynamic_cast<Button*>(loader.findWidgetById("save"));
+    auto* missing = dynamic_cast<Button*>(loader.findWidgetById("missing"));
+    auto* name = dynamic_cast<TextInput*>(loader.findWidgetById("name"));
+    auto* choices = dynamic_cast<ComboBox*>(loader.findWidgetById("choices"));
+    CHECK(root && save && missing && name && choices);
+    if (root && save && missing && name && choices) {
+        CHECK(save->getText() == L"Enregistrer");
+        CHECK(missing->getText() == L"Premier");
+        CHECK(name->getText() == L"Nom");
+        name->setText(L"Edited");
+        i18n.setCurrentLanguage("de");
+        loader.retranslate(root);
+        CHECK(save->getText() == L"Speichern");
+        CHECK(missing->getText() == L"Original");
+        CHECK(name->getText() == L"Edited");
+        CHECK(name->getPlaceholder() == L"Eingeben");
+        CHECK(choices->getItem(0) == L"Auswahl");
+        CHECK(choices->getSelectedIndex() == 1);
+    }
+    destroyWidgetTree(root);
+}
+
 TEST_CASE(test_standalone_dockcard_resolves_body_as_runtime_content) {
     UILayoutLoader loader;
     int clicks = 0;
@@ -1235,6 +1285,51 @@ TEST_CASE(layout_loader_builds_structured_menubar_items_and_shortcuts) {
     CHECK(edit == nullptr || edit->getItem(0) == nullptr
           || edit->getItem(0)->getShortcut() == L"Ctrl+Z");
     destroyWidgetTree(root);
+}
+
+TEST_CASE(layout_loader_round_trips_nested_menus_and_retranslates_visible_titles) {
+    UILayoutLoader loader;
+    bool translated = false;
+    loader.setTextResolver([&](std::string_view key, std::wstring_view fallback) {
+        if (translated && key == "ui.review.file") return std::wstring(L"Fichier");
+        if (translated && key == "ui.review.open") return std::wstring(L"Ouvrir");
+        return std::wstring(fallback);
+    });
+    Widget* root = loader.loadFromString(R"({"type":"MenuBar","menus":[
+        {"title":"File","titleKey":"ui.review.file","items":[
+            {"text":"Recent","submenu":{"type":"Menu","items":[
+                {"text":"Projects","submenu":{"type":"Menu","items":[
+                    {"text":"Open","textKey":"ui.review.open","shortcut":"Ctrl+O"}
+                ]}}
+            ]}}
+        ]}
+    ]})");
+    const auto getLeaf = [](MenuBar* bar) -> MenuItem* {
+        auto* top = bar == nullptr ? nullptr : bar->getMenu(0);
+        auto* first = top == nullptr ? nullptr : top->getItem(0);
+        auto* middle = first == nullptr ? nullptr : first->getSubmenu();
+        auto* second = middle == nullptr ? nullptr : middle->getItem(0);
+        auto* bottom = second == nullptr ? nullptr : second->getSubmenu();
+        return bottom == nullptr ? nullptr : bottom->getItem(0);
+    };
+    auto* bar = dynamic_cast<MenuBar*>(root);
+    auto* leaf = getLeaf(bar);
+    CHECK(bar && bar->getMenuTitle(0) == L"File");
+    CHECK(leaf && leaf->getText() == L"Open" && leaf->getShortcut() == L"Ctrl+O");
+    translated = true;
+    loader.retranslate(root);
+    CHECK(bar && bar->getMenuTitle(0) == L"Fichier");
+    CHECK(leaf && leaf->getText() == L"Ouvrir");
+    std::string wire;
+    CHECK(loader.saveLayoutToString(root, wire));
+    destroyWidgetTree(root);
+    translated = false;
+    Widget* reopened = loader.loadFromString(wire);
+    bar = dynamic_cast<MenuBar*>(reopened);
+    leaf = getLeaf(bar);
+    CHECK(bar && bar->getMenuTitle(0) == L"File");
+    CHECK(leaf && leaf->getText() == L"Open" && leaf->getShortcut() == L"Ctrl+O");
+    destroyWidgetTree(reopened);
 }
 
 TEST_CASE(layout_loader_builds_structured_tabs_and_modals) {

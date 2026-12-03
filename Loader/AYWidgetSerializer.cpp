@@ -1858,6 +1858,8 @@ void WidgetSerializer::serializeWidgetToJson(Widget* widget, JsonHandle h) {
                 const std::string& titleKey =
                     menu->getLocalizationKey("title");
                 if (!titleKey.empty()) mj["titleKey"] = titleKey;
+                if (const auto fallback = menu->getLocalizationFallback("title"))
+                    mj["title"] = toUtf8(*fallback);
                 json menuJson;
                 serializeWidgetToJson(menu, JsonHandle(&menuJson));
                 mj["menu"] = menuJson;

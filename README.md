@@ -158,6 +158,9 @@ ayt::ui::Widget* root = loader.loadFromFile("menu.ui.json");
 ayt::ui::destroyWidgetTree(root);
 ```
 
+切换语言时，在 UI 线程调用 `UILayoutLoader::retranslate(root)` 刷新现有控件树。
+它使用配置的自定义解析器或 `I18n`，重译菜单标题和子菜单，同时保留用户已编辑的输入。
+
 JSON 中不保存或执行代码。Widget 只持久化 `controller` 与 `events` 中的处理器名字；Loader 按
 “`bindEvent(widgetId, eventName)` 旧式精确绑定 → `bindControllerEvent(controller, handler)` →
 `bindHandler(handler)` 全局命名绑定”的顺序解析为宿主提供的 C++ 回调。

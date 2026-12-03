@@ -161,6 +161,28 @@ std::wstring utf8ToWide(const std::string& text)
     }
 }
 
+std::string wideToUtf8(const std::wstring& text)
+{
+    if constexpr (sizeof(wchar_t) == 2) {
+        std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
+        return converter.to_bytes(text);
+    } else {
+        std::wstring_convert<std::codecvt_utf8<wchar_t>> converter;
+        return converter.to_bytes(text);
+    }
+}
+
+void preserveLocalization(Widget& widget, const json& source, const char* property)
+{
+    const auto key = source.find(std::string(property) + "Key");
+    if (key == source.end() || !key->is_string()) return;
+    widget.setLocalizationKey(property, key->get<std::string>());
+    if (widget.getLocalizationKey(property).empty()) return;
+    const auto value = source.find(property);
+    widget.setLocalizationFallback(property, value != source.end() && value->is_string()
+        ? utf8ToWide(value->get_ref<const std::string&>()) : std::wstring{});
+}
+
 bool readColor4(const json& value, math::FVector4& out)
 {
     if (!value.is_array() || value.size() != 4u) return false;
@@ -267,13 +289,17 @@ UILayoutLoader::~UILayoutLoader() {
 
 void UILayoutLoader::retranslate(Widget* root) const
 {
-    if (root == nullptr || !_textResolver) return;
+    if (root == nullptr || (!_textResolver && _i18n == nullptr)) return;
 
-    const auto resolve = [this, root](const char* property,
-                                      const std::wstring& fallback) {
-        const std::string& key = root->getLocalizationKey(property);
-        const auto authored = root->getLocalizationFallback(property);
-        return key.empty() ? fallback : _textResolver(key, authored ? *authored : fallback);
+    const auto resolveProperty = [this](const Widget& widget, const char* property,
+                                       const std::wstring& fallback) {
+        const auto authored = widget.getLocalizationFallback(property);
+        return resolveTranslation(widget.getLocalizationKey(property),
+                                  authored ? *authored : fallback);
+    };
+    const auto resolve = [&resolveProperty, root](const char* property,
+                                                  const std::wstring& fallback) {
+        return resolveProperty(*root, property, fallback);
     };
 
     if (!root->getLocalizationKey("accessibilityLabel").empty()) {
@@ -329,6 +355,15 @@ void UILayoutLoader::retranslate(Widget* root) const
             value->setTitle(resolve("title", value->getTitle()));
         }
     }
+    if (auto* menuBar = dynamic_cast<MenuBar*>(root)) {
+        for (std::size_t i = 0; i < menuBar->getMenuCount(); ++i) {
+            const auto* menu = menuBar->getMenu(i);
+            if (menu == nullptr || menu->getLocalizationKey("title").empty()) continue;
+            const auto& current = menuBar->getMenuTitle(i);
+            const auto translated = resolveProperty(*menu, "title", current);
+            if (translated != current) menuBar->setMenuTitle(i, translated);
+        }
+    }
 
     if (auto* dialog = dynamic_cast<ModalDialog*>(root)) {
         if (!root->getLocalizationKey("acceptText").empty()) {
@@ -354,7 +389,7 @@ void UILayoutLoader::retranslate(Widget* root) const
                     ? fallbacks[i] : std::wstring{};
                 translated.push_back(i < itemKeys.size()
                     && !itemKeys[i].empty()
-                    ? _textResolver(itemKeys[i], fallback)
+                    ? resolveTranslation(itemKeys[i], fallback)
                     : fallback);
             }
             return translated;
@@ -386,6 +421,15 @@ void UILayoutLoader::retranslate(Widget* root) const
     for (Widget* child : root->getChildren()) retranslate(child);
 }
 
+std::wstring UILayoutLoader::resolveTranslation(
+    const std::string& key, const std::wstring& fallback) const
+{
+    if (key.empty()) return fallback;
+    if (_textResolver) return _textResolver(key, fallback);
+    if (_i18n != nullptr) return utf8ToWide(_i18n->resolve(key, wideToUtf8(fallback)));
+    return fallback;
+}
+
 std::wstring UILayoutLoader::resolveLocalizedString(
     JsonHandle h, std::string_view valueProperty,
     std::string_view keyProperty) const {
@@ -399,15 +443,6 @@ std::wstring UILayoutLoader::resolveLocalizedString(
         && source[keyName].is_string()
         ? source[keyName].get<std::string>() : std::string{};
 
-    if (!key.empty()) {
-        if (_textResolver) {
-            return _textResolver(key, utf8ToWide(fallback));
-        }
-        if (_i18n != nullptr) {
-            return utf8ToWide(_i18n->resolve(key, fallback));
-        }
-        return utf8ToWide(fallback);
-    }
     // Audit H-S-4 (i18n auto-detect phishing): pre-fix the loader
     // auto-detected any `text` starting with "ui." as a translation
     // key. That allowed a hostile layout to silently route user-supplied
@@ -415,7 +450,7 @@ std::wstring UILayoutLoader::resolveLocalizedString(
     // fallback. Translations must be opted into explicitly via
     // `keyProperty` (e.g. textKey, titleKey, itemsKey) at the JSON
     // level, or via the TR() macro at C++ call sites.
-    return utf8ToWide(fallback);
+    return resolveTranslation(key, utf8ToWide(fallback));
 }
 
 std::vector<std::wstring> UILayoutLoader::resolveLocalizedList(
@@ -440,15 +475,33 @@ std::vector<std::wstring> UILayoutLoader::resolveLocalizedList(
         const std::string key = keys != nullptr && i < keys->size()
             && (*keys)[i].is_string()
             ? (*keys)[i].get<std::string>() : std::string{};
-        if (!key.empty() && _textResolver) {
-            result.push_back(_textResolver(key, utf8ToWide(fallback)));
-        } else if (!key.empty() && _i18n != nullptr) {
-            result.push_back(utf8ToWide(_i18n->resolve(key, fallback)));
-        } else {
-            result.push_back(utf8ToWide(fallback));
-        }
+        result.push_back(resolveTranslation(key, utf8ToWide(fallback)));
     }
     return result;
+}
+
+void UILayoutLoader::populateMenu(Menu& menu, JsonHandle h)
+{
+    const auto& source = jsonRefConst(h);
+    const auto items = source.find("items");
+    if (items == source.end() || !items->is_array()) return;
+    for (const auto& itemJson : *items) {
+        if (!itemJson.is_object()) continue;
+        const JsonHandle itemHandle(const_cast<json*>(&itemJson));
+        auto* item = menu.addItem(resolveLocalizedString(itemHandle, "text", "textKey"));
+        preserveLocalization(*item, itemJson, "text");
+        const auto shortcut = itemJson.find("shortcut");
+        if (shortcut != itemJson.end() && shortcut->is_string())
+            item->setShortcut(utf8ToWide(shortcut->get_ref<const std::string&>()));
+
+        const auto submenuJson = itemJson.find("submenu");
+        if (submenuJson == itemJson.end() || !submenuJson->is_object()) continue;
+        auto* submenuWidget = buildWidgetTree(JsonHandle(const_cast<json*>(&*submenuJson)));
+        if (auto* submenu = dynamic_cast<Menu*>(submenuWidget))
+            menu.attachSubmenu(item, submenu);
+        else
+            destroyWidgetTree(submenuWidget);
+    }
 }
 
 DockCard* UILayoutLoader::buildDockCardFromJson(JsonHandle h) {
@@ -1039,16 +1092,7 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
     }
 
     const auto preserveKey = [&j, widget](const char* property) {
-        const std::string keyProperty = std::string(property) + "Key";
-        if (j.contains(keyProperty) && j[keyProperty].is_string()) {
-            widget->setLocalizationKey(
-                property, j[keyProperty].get<std::string>());
-            if (!widget->getLocalizationKey(property).empty()) {
-                const auto value = j.find(property);
-                widget->setLocalizationFallback(property,
-                    value != j.end() && value->is_string() ? utf8ToWide(value->get_ref<const std::string&>()) : std::wstring{});
-            }
-        }
+        preserveLocalization(*widget, j, property);
     };
     preserveKey("text");
     preserveKey("title");
@@ -1766,67 +1810,21 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
         }
         if (j.contains("menus") && j["menus"].is_array()) {
             for (const auto& menuJson : j["menus"]) {
+                if (!menuJson.is_object()) continue;
                 JsonHandle menuHandle(const_cast<json*>(&menuJson));
                 Menu* menu = menuBar->addMenu(resolveLocalizedString(
                     menuHandle, "title", "titleKey"));
-                if (menuJson.contains("titleKey")
-                    && menuJson["titleKey"].is_string()) {
-                    menu->setLocalizationKey(
-                        "title", menuJson["titleKey"].get<std::string>());
-                }
+                preserveLocalization(*menu, menuJson, "title");
                 const json* payload = &menuJson;
                 if (menuJson.contains("menu")
                     && menuJson["menu"].is_object()) {
                     payload = &menuJson["menu"];
                 }
-                if (!payload->contains("items")
-                    || !(*payload)["items"].is_array()) {
-                    continue;
-                }
-                for (const auto& itemJson : (*payload)["items"]) {
-                    JsonHandle itemHandle(const_cast<json*>(&itemJson));
-                    MenuItem* item = menu->addItem(resolveLocalizedString(
-                        itemHandle, "text", "textKey"));
-                    if (itemJson.contains("textKey")
-                        && itemJson["textKey"].is_string()) {
-                        item->setLocalizationKey(
-                            "text", itemJson["textKey"].get<std::string>());
-                    }
-                    if (itemJson.contains("shortcut")) {
-                        item->setShortcut(utf8ToWide(
-                            itemJson["shortcut"].get<std::string>()));
-                    }
-                    if (itemJson.contains("submenu")
-                        && itemJson["submenu"].is_object()) {
-                        Widget* submenuWidget = buildWidgetTree(
-                            JsonHandle(const_cast<json*>(&itemJson["submenu"])));
-                        Menu* submenu = dynamic_cast<Menu*>(submenuWidget);
-                        if (submenu != nullptr) {
-                            menu->attachSubmenu(item, submenu);
-                        } else {
-                            destroyWidgetTree(submenuWidget);
-                        }
-                    }
-                }
+                populateMenu(*menu, JsonHandle(const_cast<json*>(payload)));
             }
         }
     } else if (Menu* menu = dynamic_cast<Menu*>(widget)) {
-        if (j.contains("items") && j["items"].is_array()) {
-            for (const auto& itemJson : j["items"]) {
-                JsonHandle itemHandle(const_cast<json*>(&itemJson));
-                MenuItem* item = menu->addItem(resolveLocalizedString(
-                    itemHandle, "text", "textKey"));
-                if (itemJson.contains("textKey")
-                    && itemJson["textKey"].is_string()) {
-                    item->setLocalizationKey(
-                        "text", itemJson["textKey"].get<std::string>());
-                }
-                if (itemJson.contains("shortcut")) {
-                    item->setShortcut(utf8ToWide(
-                        itemJson["shortcut"].get<std::string>()));
-                }
-            }
-        }
+        populateMenu(*menu, h);
     }
 
     // ComboBox / ListView item lists (mirror WidgetSerializer deserialize).

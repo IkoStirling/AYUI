@@ -26,6 +26,7 @@ class Widget;
 class WidgetFactory;
 class I18n;
 class DockCard;
+class Menu;
 
 // Lightweight telemetry for the most recent load attempt. Durations are
 // diagnostic only; callers should use the structural counters for regression
@@ -60,9 +61,8 @@ public:
     }
     const TextResolver& textResolver() const { return _textResolver; }
 
-    // Re-resolve every localized property in an existing widget tree without
-    // rebuilding it. Runtime state such as selection and scroll position is
-    // preserved for localized item collections.
+    /// Re-resolve localization through the configured resolver or I18n.
+    /// Preserves edited input and runtime selection/scroll within the tree.
     void retranslate(Widget* root) const;
 
     Widget* loadFromFile(const std::string& filepath);
@@ -137,6 +137,9 @@ private:
     Widget* buildWidgetTree(JsonHandle j);
     DockCard* buildDockCardFromJson(JsonHandle cj);
     void populateDockCard(DockCard& card, JsonHandle json);
+    void populateMenu(Menu& menu, JsonHandle json);
+    std::wstring resolveTranslation(const std::string& key,
+                                    const std::wstring& fallback) const;
     std::wstring resolveLocalizedString(JsonHandle j,
                                         std::string_view valueProperty,
                                         std::string_view keyProperty) const;
