@@ -172,7 +172,8 @@ bool SplitterHandle::onMouseButtonDown(const UIMouseEvent& e) {
     _dragStartMouseAxisPos = cursorAxisPos(e.mousePos);
     _adjustBefore = _owner->slotSize(_beforePanelSlot) > 0.0f;
     const int targetSlot = _adjustBefore ? _beforePanelSlot : _afterPanelSlot;
-    _dragStartPrimarySize = _owner->slotSize(targetSlot);
+    const Widget* target = _owner->slotAt(targetSlot);
+    _dragStartPrimarySize = target != nullptr ? cursorAxisPos(target->getSize()) : 0.0f;
     if (splitterDebugEnabled()) {
         std::fprintf(stderr,
             "[SplitterDebug] %s BUTTON DOWN -> dragging=1 mouse=(%.1f,%.1f)\n",

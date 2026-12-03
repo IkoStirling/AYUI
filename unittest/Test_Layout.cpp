@@ -229,6 +229,44 @@ TEST_CASE(test_hbox_split_hit_and_resize) {
     CHECK(splitLeft.onMouseButtonUp(UIMouseEvent(FVector2(splitX + 40.0f, 200.0f), 0)));
 }
 
+TEST_CASE(test_hbox_splitter_starts_from_allocated_fill_width) {
+    HBox box;
+    box.setSize(FVector2(600.0f, 100.0f));
+    box.setSpacing(0);
+    box.setPadding(0, 0, 0, 0);
+    Widget left;
+    Widget right;
+    SplitterHandle splitter;
+    box.addWidget(&left, 0);
+    box.addWidget(&splitter, SplitterHandle::kDefaultWidth);
+    box.addWidget(&right, 0);
+    box.performLayout();
+    const float startWidth = left.getWidth();
+    const float x = splitter.getWorldBounds().getMin().x + 1.0f;
+    CHECK(splitter.onMouseButtonDown(UIMouseEvent(FVector2(x, 50), 0)));
+    CHECK(splitter.onMouseMove(UIMouseEvent(FVector2(x, 51), 0)));
+    CHECK(box.slotSize(box.slotIndexOf(&right)) == 0.0f);
+    CHECK(splitter.onMouseMove(UIMouseEvent(FVector2(x + 1, 51), 0)));
+    CHECK(left.getWidth() == startWidth + 1.0f);
+    CHECK(splitter.onMouseButtonUp(UIMouseEvent(FVector2(x + 1, 51), 0)));
+}
+
+TEST_CASE(test_hbox_preserves_unmanaged_child_size) {
+    HBox box;
+    box.setSize(FVector2(100, 100));
+    box.setSpacing(0);
+    box.setPadding(0, 0, 0, 0);
+    Widget fixedSize;
+    Widget following;
+    box.addWidget(&fixedSize, 50);
+    box.addWidget(&following, 0);
+    fixedSize.setLayoutSizeManaged(false);
+    fixedSize.setSize(FVector2(20, 10));
+    box.performLayout();
+    CHECK(fixedSize.getSize() == FVector2(20, 10));
+    CHECK(following.getPosition().x == 50.0f);
+}
+
 TEST_CASE(test_splitter_handle_drag_survives_mouse_leave) {
     HBox hbox;
     hbox.setSize(FVector2(800.0f, 400.0f));

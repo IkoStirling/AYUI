@@ -1003,6 +1003,21 @@ TEST_CASE(test_layout_loader_gridpanel_children_autolinear) {
     destroyWidgetTree(root);
 }
 
+TEST_CASE(test_layout_loader_grid_ignores_subtrees_beyond_capacity) {
+    UILayoutLoader loader;
+    Widget* root = loader.loadFromString(R"({
+      "type":"GridPanel","rowCount":1,"columnCount":1,
+      "children":[{"type":"Button","id":"inside"},
+                  {"type":"Panel","id":"extra","children":[{"type":"Button","id":"extraChild"}]}]
+    })");
+    CHECK_NOT_NULL(root);
+    CHECK(root->getChildren().size() == 1u);
+    CHECK(loader.findWidgetById("inside") == root->getChildren().front());
+    CHECK(loader.findWidgetById("extra") == nullptr);
+    CHECK(loader.findWidgetById("extraChild") == nullptr);
+    destroyWidgetTree(root);
+}
+
 // L4 — Loader parity: VBox.setGravity. BoxBase::setGravity has existed
 // since v1.0; the loader only read spacing/padding before.
 TEST_CASE(test_layout_loader_vbox_gravity) {

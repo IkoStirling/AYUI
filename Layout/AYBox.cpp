@@ -393,6 +393,7 @@ void BoxBase::applySplitterDrag(int beforePanelSlot, int afterPanelSlot, float m
 
     const float d = mouseAxisPos - dragStartMouseAxisPos;
     const float currentSize = _slots[static_cast<size_t>(targetIndex)].size;
+    if (currentSize <= 0.0f && std::abs(d) < kSizeChangeEpsilon) return;
     const float desiredSize =
         adjustBefore ? (dragStartPrimarySize + d) : (dragStartPrimarySize - d);
     const float clampedSize = clampSlotSize(targetIndex, desiredSize);
@@ -857,7 +858,9 @@ void HBox::layoutChildren() {
         if (slot.widget->isLayoutPositionManaged()) {
             slot.widget->setPosition(math::FVector2(x, y));
         }
-        slot.widget->setSize(math::FVector2(childWidth, availableHeight));
+        if (slot.widget->isLayoutSizeManaged()) {
+            slot.widget->setSize(math::FVector2(childWidth, availableHeight));
+        }
         if (!slot.widget->getChildren().empty()) {
             slot.widget->performLayout();
         }

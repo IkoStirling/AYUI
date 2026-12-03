@@ -2153,10 +2153,10 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
         if (j.contains("children") && j["children"].is_array()) {
             const char* parentId = id.empty() ? type.c_str() : id.c_str();
             for (const auto& childJson : j["children"]) {
-                Widget* child = buildWidgetTree(JsonHandle(const_cast<json*>(&childJson)));
-                if (!child) continue;
                 findNextCell();
                 if (nextRow >= grid->getRowCount()) break;
+                Widget* child = buildWidgetTree(JsonHandle(const_cast<json*>(&childJson)));
+                if (!child) continue;
                 grid->setCell(nextRow, nextCol, child);
                 ++nextCol;
                 if (nextCol >= grid->getColumnCount()) {
