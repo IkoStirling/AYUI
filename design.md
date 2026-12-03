@@ -571,9 +571,13 @@ replay/trace、reduced-motion，以及编辑器内生产 Screen Host 的真实�
 
 Overlay root 是跨普通父容器裁剪边界的 UI 层。Menu、ComboBox popup、Tooltip、Modal dimmer、drag ghost 都挂载在此处。Popup 定位统一使用 viewport clamp/flip 规则。
 
+菜单分隔线按添加顺序占用独立行，随菜单内容滚动。键盘、激活回调与当前项索引只遍历菜单项。
+
 ### 9.2 Modal
 
 Modal 打开后，UIManager 只向 active modal 子树路由输入；dimmer 吞掉后方点击。是否点击 dimmer 关闭由 `dismissOnDimmerClick` 控制。ModalDialog 是带标题、正文和结果按钮的常用模板。
+
+Modal 关闭时按持久控件标识恢复焦点。先前控件须仍附着在当前 UI 树上并可接收焦点。
 
 ### 9.3 Docking
 

@@ -171,7 +171,7 @@ private:
     // to setDimmer() is NOT freed on modal destruction.
     bool    _dimmerOwned = false;
     Widget* _content = nullptr;
-    Widget* _focusedBefore = nullptr;
+    uint64_t _focusedBefore = 0;
     bool    _isOpen = false;
     bool    _dismissOnDimmerClick = true;
     bool    _fitAndCenterWithViewport = false;

@@ -10,6 +10,15 @@
 #include <cmath>
 
 namespace ayt::ui {
+namespace {
+constexpr float separatorHeight = 8.0f;
+
+float menuRowHeight(const Widget* widget) {
+    if (dynamic_cast<const MenuItem*>(widget)) return Menu::kDefaultHeight;
+    if (dynamic_cast<const Separator*>(widget)) return separatorHeight;
+    return 0.0f;
+}
+}
 
 Menu::Menu() {
     setSize(math::FVector2(kDefaultWidth, kDefaultHeight));
@@ -70,17 +79,7 @@ MenuItem* Menu::addItem(const std::wstring& text,
 
 MenuItem* Menu::addSeparator() {
     auto* sep = new Separator();
-    sep->setSize(math::FVector2(kDefaultWidth - 2.0f * kDefaultPad, 1.0f));
     addChild(sep);
-    // We treat Separator as a non-MenuItem special; keep _items clear
-    // of separators by stuffing a nullptr in their slot would break
-    // getItem semantics. Easier: stash separators in a separate vector.
-    // For v1, we don't use separators in unit tests; full support would
-    // need an Items union model. Until then, just orphan the separator
-    // (it'll be deleted but not reach _items).
-    // NOTE: items not added to _items nor visible via getItem — we just
-    // own them and lay them out.
-    sep->setVisible(true);
     layoutItems();
     return nullptr;
 }
@@ -273,8 +272,8 @@ Widget* Menu::hitTest(const math::FVector2& worldPos) {
 }
 
 void Menu::layoutItems() {
-    const float h = kDefaultHeight;
-    _contentHeight = static_cast<float>(_items.size()) * h;
+    _contentHeight = 0.0f;
+    for (const auto* child : getChildren()) _contentHeight += menuRowHeight(child);
     const float naturalHeight = _contentHeight + 2.0f * kDefaultPad;
 
     float popupHeight = naturalHeight;
@@ -304,10 +303,9 @@ void Menu::layoutItems() {
         _scrollState.getContentSize());
     _scrollState.setScrollOffset(clamped);
 
-    for (size_t i = 0; i < _items.size(); ++i) {
-        if (_items[i] != nullptr) {
-            _items[i]->setSize(math::FVector2(w, h));
-        }
+    for (auto* child : getChildren()) {
+        const float height = menuRowHeight(child);
+        if (height > 0.0f) child->setSize(math::FVector2(w, height));
     }
     syncItemPositions();
 
@@ -347,13 +345,12 @@ void Menu::syncScrollBar() {
 }
 
 void Menu::syncItemPositions() {
-    const float yOffset = _scrollState.getScrollOffset().y;
-    for (size_t i = 0; i < _items.size(); ++i) {
-        if (_items[i] != nullptr) {
-            _items[i]->setPosition(math::FVector2(
-                kDefaultPad,
-                kDefaultPad + static_cast<float>(i) * kDefaultHeight - yOffset));
-        }
+    float y = kDefaultPad - _scrollState.getScrollOffset().y;
+    for (auto* child : getChildren()) {
+        const float height = menuRowHeight(child);
+        if (height <= 0.0f) continue;
+        child->setPosition(math::FVector2(kDefaultPad, y));
+        y += height;
     }
 }
 
@@ -394,9 +391,10 @@ void Menu::scrollItemIntoView(int index) {
     if (index < 0 || index >= static_cast<int>(_items.size())) return;
     const float viewportH = getScrollViewportSize().y;
     if (viewportH <= 0.0f) return;
-    const float itemTop = static_cast<float>(index) * kDefaultHeight;
-    const float itemBottom = itemTop + kDefaultHeight;
     float target = _scrollState.getScrollOffset().y;
+    const auto* item = _items[static_cast<size_t>(index)];
+    const float itemTop = item->getPosition().y - kDefaultPad + target;
+    const float itemBottom = itemTop + item->getHeight();
     if (itemTop < target) {
         target = itemTop;
     } else if (itemBottom > target + viewportH) {

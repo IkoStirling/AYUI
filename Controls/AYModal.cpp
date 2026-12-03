@@ -1,9 +1,11 @@
 #include "AYUI/Modal.h"
+#include "AYUI/InteractiveWidget.h"
 #include "AYUI/UIManager.h"
 #include "AYUI/WidgetFactory.h"
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace ayt::ui {
 
@@ -12,6 +14,28 @@ namespace {
     // their own. v1 keeps it as a private detail; exposed via factory
     // registration only.
     Dimmer* createDimmerWidget() { return new Dimmer(); }
+
+    Widget* findFocusTarget(Widget* root, uint64_t id) {
+        if (!root || !root->isVisible()) return nullptr;
+        if (const auto* control = dynamic_cast<InteractiveWidget*>(root); control && !control->isEnabled()) return nullptr;
+        if (root->getAccessibilityId() == id && dynamic_cast<FocusableWidget*>(root)) return root;
+        for (auto* child : root->getChildren()) {
+            if (auto* result = findFocusTarget(child, id)) return result;
+        }
+        return nullptr;
+    }
+
+    void restoreModalFocus(UIManager& ui, Modal* modal, uint64_t id) {
+        auto* focused = ui.getFocusedWidget();
+        if (focused && focused != modal && !UIManager::isDescendantOf(focused, modal)) return;
+        if (ui.isShuttingDown()) {
+            ui.clearFocusNoDispatch(focused);
+            return;
+        }
+        Widget* target = id ? findFocusTarget(ui.root(), id) : nullptr;
+        if (!target && id) target = findFocusTarget(ui.getOverlayRoot(), id);
+        ui.setFocus(target);
+    }
 }
 
 Modal::Modal() {
@@ -58,7 +82,7 @@ Modal::~Modal() {
     if (getParent() != nullptr) {
         getParent()->removeChild(this);
     }
-    _focusedBefore = nullptr;
+    _focusedBefore = 0;
 
     // Direct `delete modal` must release serializer-owned content, while an
     // outer destroyWidgetTree(modal) has already removed that child before
@@ -204,23 +228,15 @@ void Modal::openModal() {
 
     // Save the prior focus, but only if it isn't US. (idempotent re-opens
     // would otherwise overwrite the prior focus with ourselves.)
-    if (_focusedBefore == nullptr) {
-        _focusedBefore = ui.getFocusedWidget();
-        if (_focusedBefore == this) {
-            // Defensive: if we were focused before, don't try to restore
-            // ourselves to ourselves — let the host decide what wins.
-            _focusedBefore = nullptr;
-        }
-    }
+    if (const auto* focused = ui.getFocusedWidget(); focused && focused != this)
+        _focusedBefore = focused->getAccessibilityId();
 
     // Force focus into the modal subtree. setFocus(this) on a CompoundFocusableWidget
     // marks us focused; UIManager.onKeyDown's Tab branch will now route
     // focus to focusable descendants (TextInput/Button/etc) on the first
     // Tab press. The host typically wires a "defaultButton" inside the modal
     // that's already a focusable widget — focusNext will land there.
-    if (_focusedBefore != this) {
-        ui.setFocus(this);
-    }
+    ui.setFocus(this);
 
     // Mount the dimmer UNDER the modal on _overlayRoot. pickTopmostWidget
     // reverse-walks overlay children — last child wins. If the dimmer were
@@ -341,43 +357,7 @@ void Modal::closeModal() {
             _dimmer->getParent()->removeChild(_dimmer);
         }
     }
-    // Phase D §5.3 R3-safe focus path. We deliberately drop the focus to
-    // nullptr rather than calling ui.setFocus(_focusedBefore) because:
-    //   (a) The previously-focused widget may already be mid-destruction
-    //       if the host closed the modal during destruction order (R3
-    //       landmine — setFocus does dynamic_cast + virtual setFocus(false)
-    //       which crashes on already-destroyed widgets).
-    //   (b) Hosts that need to restore focus should wire `setOnClose`
-    //       and call setFocus themselves AFTER Modal::closeModal returns,
-    //       when they can guarantee the previous widget is still alive.
-    // The Phase C TextInput ~dtor uses the same clearFocusNoDispatch
-    // path (PR-2 commit 6e6a31a) — this is the Modal-side mirror of
-    // that fix for the fireOnClose=true path.
-    if (_focusedBefore != nullptr) {
-        if (ui.getFocusedWidget() == _focusedBefore) {
-            // R3-safe drop: only reset if the manager's pointer still
-            // points at the saved widget AND virtual call would be safe
-            // (i.e. the widget hasn't been destroyed underneath us). The
-            // widget may be alive or it may be on its way out; either
-            // way we clear the manager's pointer. clearFocusNoDispatch
-            // does NOT fire virtual on the widget, which is the R3 fix.
-            ui.clearFocusNoDispatch(_focusedBefore);
-        } else if (ui.getFocusedWidget() == this) {
-            // We were the focused widget at closeModal time but the
-            // previously-focused widget was already freed (R3 path: its
-            // dtor ran before our closeModal). Drop our pointer too.
-            ui.clearFocusNoDispatch(this);
-        }
-        _focusedBefore = nullptr;
-    } else if (ui.getFocusedWidget() == this) {
-        // No prior focus was saved (openModal was called without a
-        // preceding focus state). We still hold the manager's pointer
-        // — drop the reference so the post-closeModal state is clean.
-        // This is the Q6 focus trap completion: when a modal opens
-        // without a saved focus (rare but possible), closing should
-        // leave the manager in a clean state.
-        ui.clearFocusNoDispatch(this);
-    }
+    restoreModalFocus(ui, this, std::exchange(_focusedBefore, 0));
 
     // Host dismissal notify (Esc / dimmer / OK / Cancel). Not fired from
     // ~Modal (closeModal(..., fireOnClose=false)) or force-close-by-manager.
@@ -413,12 +393,8 @@ void Modal::onForceClosedByManager(Widget* priorRoot) {
     if (getParent() != nullptr) {
         getParent()->removeChild(this);
     }
-    if (_focusedBefore != nullptr && _focusedBefore != this) {
-        if (UIManager* ui = UIManager::tryGet()) {
-            ui->setFocus(_focusedBefore);
-        }
-    }
-    _focusedBefore = nullptr;
+    const auto focusId = std::exchange(_focusedBefore, 0);
+    if (UIManager* ui = UIManager::tryGet()) restoreModalFocus(*ui, this, focusId);
 }
 
 void Modal::layoutChildren() {

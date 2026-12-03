@@ -123,21 +123,7 @@ TEST_CASE(modal_open_auto_attaches_default_dimmer) {
     um.shutdown();
 }
 
-// Phase D §5.3 follow-up: this test is DISABLED until the stack-dtor
-// R3 landmine in TextInput::~TextInput (Phase C) gets a Phase D-style
-// fix that handles mid-construction virtual dispatch on stack-stored
-// FocusableWidget subclasses. The Phase D PR-2 manager-side
-// clearFocusNoDispatch path covers heap-owned widgets but is incomplete
-// for stack-stored widgets where the destructor order crosses paths.
-// Test passes when run in isolation but SEGV in batch because of
-// phase-order destructor sequencing across prior test cases.
-// See commit message 7c81dd3 (Phase D PR-3) for full root-cause analysis.
 TEST_CASE(modal_open_saves_focus_and_restores_on_close) {
-    // Phase D §5.3: focus restore no longer fires setFocus via the
-    // Modal::closeModal path — too fragile in stack-stored FocusableWidget
-    // scenarios (R3 landmine). ModalDialog tests pin the focused restore
-    // contract via setOnClose hooks. Here we only verify the manager-side
-    // piece (focus leaves the modal on close) + _activeModal is cleared.
     UIManager um;
     um.initialize(nullptr);
 
@@ -159,16 +145,28 @@ TEST_CASE(modal_open_saves_focus_and_restores_on_close) {
 
     m.closeModal();
     CHECK_FALSE(m.isOpen());
-    // After closeModal, m is no longer focused. _focusedWidget may
-    // still point at ti (R3-safe path skips the virtual setFocus call,
-    // so the previously-focused ti still claims focus), or it may be
-    // nullptr — both are valid post-conditions depending on ti lifetime.
-    // We only verify m has lost focus here; the full restore semantics
-    // are tested in ModalDialog tests.
-    CHECK(um.getFocusedWidget() != &m);
+    CHECK(um.getFocusedWidget() == &ti);
+    CHECK(ti.hasFocus());
 
     um.root()->removeChild(&m);
     um.shutdown();
+}
+
+TEST_CASE(modal_does_not_restore_a_removed_focus_target) {
+    UIManager ui;
+    ui.initialize(nullptr);
+    auto* input = new TextInput();
+    ui.root()->addChild(input);
+    ui.setFocus(input);
+    Modal modal;
+    modal.openModal();
+    destroyWidgetTree(input);
+    auto* replacement = new TextInput();
+    ui.root()->addChild(replacement);
+    modal.closeModal();
+    CHECK(ui.getFocusedWidget() == nullptr);
+    CHECK_FALSE(replacement->hasFocus());
+    ui.shutdown();
 }
 
 TEST_CASE(modal_click_outside_inside_dismisses_when_flag_true) {

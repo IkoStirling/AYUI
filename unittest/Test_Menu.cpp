@@ -2,6 +2,7 @@
 #include "AYUI/TextInput.h"
 #include "AYUI/Menu.h"
 #include "AYUI/MenuItem.h"
+#include "AYUI/Separator.h"
 #include "AYUI/UIManager.h"
 #include "AYUI/WidgetFactory.h"
 #include "AYUI/WidgetSerializer.h"
@@ -38,6 +39,31 @@ TEST_CASE(menu_item_shortcut) {
     MenuItem* a = menu.addItem(L"Save", L"Ctrl+S");
     CHECK(a->getText() == L"Save");
     CHECK(a->getShortcut() == L"Ctrl+S");
+}
+
+TEST_CASE(menu_separator_occupies_a_clipped_row_without_an_item_index) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(320.0f, 200.0f);
+    Widget host;
+    auto* menu = new Menu();
+    const auto* first = menu->addItem(L"First");
+    menu->addSeparator();
+    const auto* second = menu->addItem(L"Second");
+    menu->open(&host, {0.0f, 20.0f});
+    const auto* divider = dynamic_cast<const Separator*>(menu->getChildren()[1]);
+    CHECK(divider != nullptr);
+    if (divider) {
+        CHECK(divider->getWorldBounds().minY == first->getWorldBounds().maxY);
+        CHECK(divider->getHeight() > 1.0f);
+        CHECK(second->getWorldBounds().minY == divider->getWorldBounds().maxY);
+        CHECK(divider->getWorldBounds().maxY <= menu->getClientRect().maxY);
+    }
+    CHECK(menu->getItemCount() == 2u);
+    CHECK(menu->getItem(1u) == second);
+    menu->close();
+    ui.shutdown();
 }
 
 TEST_CASE(menu_activate_closes_menu) {
