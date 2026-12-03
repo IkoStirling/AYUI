@@ -95,6 +95,7 @@ void TextureRegistry::release(const std::string& name) {
             _onRelease(it->second.tex);
         }
         _entries.erase(it);
+        ++_nextGeneration;
     }
 }
 
@@ -108,6 +109,7 @@ size_t TextureRegistry::refcount(const std::string& name) const {
 }
 
 void TextureRegistry::clearAll() {
+    if (_entries.empty()) return;
     // Fire release for every entry with a live backend handle so the
     // host gets a chance to free GPU memory. Order doesn't matter;
     // each entry is independent.
@@ -117,6 +119,7 @@ void TextureRegistry::clearAll() {
         }
     }
     _entries.clear();
+    ++_nextGeneration;
 }
 
 } // namespace ayt::ui

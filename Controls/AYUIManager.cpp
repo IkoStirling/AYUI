@@ -38,6 +38,8 @@
 #include "AYUI/Dimmer.h"
 #include "AYUI/SplitterHandle.h"
 #include "AYUI/DockTrace.h"
+#include "AYUI/Style.h"
+#include "AYUI/TextureRegistry.h"
 #include "AYMath/MathUtils.h"
 #include "AYUI/WidgetFactory.h"
 
@@ -271,6 +273,8 @@ struct RootLayerState {
     bool enabled = false;
     bool descValid = false;
     bool painted = false;
+    uint64_t styleVersion = 0;
+    uint64_t textureGeneration = 0;
 };
 
 std::unordered_map<const UIManager*, RootLayerState> g_rootLayerStates;
@@ -1087,14 +1091,19 @@ void UIManager::populateFrame() {
             rootLayer.desc = desc;
             rootLayer.descValid = true;
             const bool backendDirty = _backend->isLayerDirty(rootLayer.layer);
+            const uint64_t styleVersion = StyleManager::get().getResolveCacheVersion();
+            const uint64_t textureGeneration = TextureRegistry::get().getGeneration();
+            const bool dependenciesChanged = rootLayer.painted
+                && (rootLayer.styleVersion != styleVersion
+                    || rootLayer.textureGeneration != textureGeneration);
             std::vector<math::FRectangle> pendingRegions = _root->getDirtyRegions();
             const bool hasDamage = !pendingRegions.empty() || _root->hasDirtyRect();
             const bool needsPaint = !rootLayer.painted || _root->isDirtyThis()
-                || hasDamage || backendDirty;
+                || hasDamage || backendDirty || dependenciesChanged;
             bool layerReady = !needsPaint;
             if (needsPaint) {
                 bool fullRedraw = !rootLayer.painted || _root->isDirtyThis()
-                    || backendDirty;
+                    || backendDirty || dependenciesChanged;
                 if (!fullRedraw && hasDamage) {
                     if (pendingRegions.empty()) {
                         pendingRegions.push_back(_root->getDirtyRect());
@@ -1149,6 +1158,10 @@ void UIManager::populateFrame() {
                 } else {
                     layerReady = rootLayer.painted
                         && !_backend->isLayerDirty(rootLayer.layer);
+                    if (layerReady) {
+                        rootLayer.styleVersion = styleVersion;
+                        rootLayer.textureGeneration = textureGeneration;
+                    }
                 }
             }
             if (layerReady) {

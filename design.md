@@ -218,15 +218,15 @@ Widget
 和滚动惯性仍按状态变化标脏，因此动画期间重建本地 list，完成后回到稳定 replay。
 
 `UIManager::setRootLayerCachingEnabled(true)` 在上述命令保留之上再增加一层可选像素保留：首次、
-主树 dirty、尺寸/DPI 变化或后端报告 layer dirty 时，将 root 完整绘制到透明离屏层；clean 帧不再
+主树 dirty、尺寸/DPI 变化、样式或命名纹理版本变化、或后端报告 layer dirty 时，将 root 绘制到透明离屏层。clean 帧不再
 遍历/replay 主树，只在主 view 提交一次 composite。`markDirty(rect)` 在 sidecar 中保留最多 8 个
-damage region；重叠或接触的矩形立即合并，第 9 个区域退化为 union，累计 repaint 面积达到 layer
+damage region。矩形从控件到祖先始终使用根画布逻辑坐标。重叠或接触的矩形立即合并，第 9 个区域退化为 union，累计 repaint 面积达到 layer
 面积 70% 时改为 full redraw。其余情况逐 region clear/clip/replay，避免两个相距很远的小更新被
 union 成大面积重绘。overlay root 与 drag ghost 始终随后即时绘制，保证 popup/modal/tooltip 的
 painter order。capability、create/update、paint 或 composite 前置条件失败时，同一帧直接执行原始
 `_root->render()`，所以 Production Layer 不是第二套 Widget renderer。
 
-`Widget::setLayerCachePolicy(Always/Auto)` 把相同像素保留能力下沉到复杂子树。`Always` 强制缓存；
+`Widget::setLayerCachePolicy(Always/Auto)` 把相同像素保留能力下沉到复杂子树，也会在样式或命名纹理版本变化时重绘。`Always` 强制缓存。
 `Auto` 在连续 3 个 clean frame、逻辑面积至少 4096、估算 display command 至少 12 条时晋升，连续
 3 个 invalidated frame 时撤销 backing 并回到 display-list。子树 paint 调用原
 `renderSubtreeContent()`，可以嵌套 path clip/子 Layer；任何失败都只影响当前帧并立即走原路径。

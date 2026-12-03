@@ -2,6 +2,7 @@
 #include <AYUI/UIManager.h>
 #include "AYUI/CompoundFocusableWidget.h"
 #include "AYUI/Style.h"
+#include "AYUI/TextureRegistry.h"
 #include "AYMath/MathUtils.h"
 
 #include <algorithm>
@@ -24,6 +25,8 @@ struct WidgetRetainedState {
     IRenderBackend::LayerDesc desc{};
     bool descValid = false;
     bool painted = false;
+    uint64_t styleVersion = 0;
+    uint64_t textureGeneration = 0;
     bool autoActive = false;
     uint32_t stableFrames = 0;
     uint32_t unstableFrames = 0;
@@ -649,16 +652,7 @@ void Widget::markDirtyFromDescendant(const math::FRectangle& damage) {
             math::FVector2(std::max(_dirtyRect.maxX, damage.maxX),
                            std::max(_dirtyRect.maxY, damage.maxY)));
     }
-    // Audit B-NEW-2 / M-R-9: incoming `damage` is in THIS widget's local
-    // paint frame. Translate by `_position` to the parent's local frame
-    // before propagating so the region lands in the correct frame at
-    // every ancestor on the way to the root.
-    if (_parent != nullptr) {
-        const math::FRectangle parentRect(
-            damage.minX + _position.x, damage.minY + _position.y,
-            damage.maxX + _position.x, damage.maxY + _position.y);
-        _parent->markDirtyFromDescendant(parentRect);
-    }
+    if (_parent != nullptr) _parent->markDirtyFromDescendant(damage);
 }
 
 void Widget::markStyleSubtreeDirty() {
@@ -1040,7 +1034,11 @@ bool Widget::tryRenderLayerCache(IRenderBackend& renderer) {
         return false;
     }
     WidgetRetainedState& state = stateIt->second;
-    const bool invalidated = _dirtyThis || hasDirtyRect();
+    const uint64_t styleVersion = StyleManager::get().getResolveCacheVersion();
+    const uint64_t textureGeneration = TextureRegistry::get().getGeneration();
+    const bool dependenciesChanged = state.painted
+        && (state.styleVersion != styleVersion || state.textureGeneration != textureGeneration);
+    const bool invalidated = _dirtyThis || hasDirtyRect() || dependenciesChanged;
     if (state.policy == LayerCachePolicy::Auto) {
         const float weight = state.autoTuning.sampleWeight;
         const float commands = static_cast<float>(
@@ -1109,7 +1107,8 @@ bool Widget::tryRenderLayerCache(IRenderBackend& renderer) {
 
     const bool backendDirty = renderer.isLayerDirty(state.layer);
     const bool needsPaint = !state.painted || invalidated || backendDirty || descChanged;
-    bool fullRedraw = !state.painted || _dirtyThis || backendDirty || descChanged;
+    bool fullRedraw = !state.painted || _dirtyThis || backendDirty || descChanged
+        || dependenciesChanged;
     std::vector<math::FRectangle> regions;
     if (needsPaint && !fullRedraw) {
         regions = getDirtyRegions();
@@ -1149,6 +1148,8 @@ bool Widget::tryRenderLayerCache(IRenderBackend& renderer) {
             renderer.endLayerPaint(state.layer);
             state.painted = true;
         }
+        state.styleVersion = styleVersion;
+        state.textureGeneration = textureGeneration;
     }
     if (!state.painted || renderer.isLayerDirty(state.layer)) return false;
     renderer.compositeLayer(state.layer, bounds, 1.0f);

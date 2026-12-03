@@ -1,6 +1,9 @@
 #include "AYTest.h"
 #include "AYUI/DisplayList.h"
+#include "AYUI/Image.h"
 #include "AYUI/MockRenderer.h"
+#include "AYUI/Style.h"
+#include "AYUI/TextureRegistry.h"
 #include "AYUI/UIManager.h"
 #include "AYUI/Widget.h"
 
@@ -460,6 +463,47 @@ TEST_CASE(UILayer_MockLifecycleTracksDpiDamageAndComposite) {
 
     renderer.releaseLayer(layer);
     CHECK_FALSE(renderer.getLayerRenderTarget(layer).isValid());
+}
+
+TEST_CASE(PixelLayersRefreshStyleAndNamedTexturesOnTheNextFrame) {
+    for (bool rootLayer : {false, true}) {
+        int original = 1;
+        int replacement = 2;
+        const std::string name = "pixel-layer-regression";
+        auto& textures = TextureRegistry::get();
+        textures.registerExternal(name, &original, 16, 16, TextureFormat::RGBA8);
+
+        MockRenderer renderer;
+        UIManager ui;
+        ui.initialize(&renderer);
+        ui.setClientSize(320.0f, 180.0f);
+        ui.setRootLayerCachingEnabled(rootLayer);
+        auto* container = new CountingPainter();
+        container->setSize(FVector2(120.0f, 80.0f));
+        if (!rootLayer) container->setLayerCachePolicy(LayerCachePolicy::Always);
+        ui.root()->addChild(container);
+        auto* image = new Image();
+        image->setSize(FVector2(16.0f, 16.0f));
+        image->setTexture(name);
+        container->addChild(image);
+
+        ui.render();
+        ui.render();
+        CHECK(renderer.getLayerCacheStats().fullPaints == 1u);
+        CHECK(image->getTexture().handle == &original);
+
+        textures.registerExternal(name, &replacement, 16, 16, TextureFormat::RGBA8);
+        ui.render();
+        CHECK(renderer.getLayerCacheStats().fullPaints == 2u);
+        CHECK(image->getTexture().handle == &replacement);
+
+        StyleManager::get().invalidateResolveCache();
+        ui.render();
+        CHECK(renderer.getLayerCacheStats().fullPaints == 3u);
+        ui.render();
+        CHECK(renderer.getLayerCacheStats().fullPaints == 3u);
+        ui.shutdown();
+    }
 }
 
 TEST_CASE(UIManager_ProductionRootLayerCachesMainTreeButKeepsOverlayImmediate) {

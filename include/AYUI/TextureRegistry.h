@@ -61,6 +61,8 @@ public:
     bool   has(const std::string& name) const;
     size_t refcount(const std::string& name) const;
     size_t size() const { return _entries.size(); }
+    /// Revision of the named texture table, including removals.
+    uint64_t getGeneration() const { return _nextGeneration; }
 
     // Install a release callback. Fires when the LAST refcount is
     // dropped, before the entry is erased. Host uses this to call
