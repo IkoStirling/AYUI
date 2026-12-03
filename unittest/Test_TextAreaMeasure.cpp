@@ -4,6 +4,7 @@
 #include "AYUI/MockRenderer.h"
 #include "AYUI/DisplayList.h"
 #include "AYUI/TextMeasure.h"
+#include "AYUI/UIKeyCode.h"
 #include <iostream>
 
 // =============================================================================
@@ -226,6 +227,86 @@ TEST_CASE(textarea_wordwrap_uses_backend_width_for_em_proxy) {
     // height must therefore be strictly greater.
     CHECK(hWrap > hNoWrap);
     ui.shutdown();
+}
+
+TEST_CASE(textarea_end_stays_on_the_active_wrapped_row) {
+    WideMockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+    TextArea text;
+    text.setSize(FVector2(112.0f, 150.0f));
+    text.setWordWrap(true);
+    text.setText(L"abcdefghijklmnopqrstuv");
+    text.setCaret(0, 0);
+    ui.setFocus(text.getDocumentAsFocusable());
+    CHECK(ui.onKeyDown(UIKey_End));
+    CHECK(text.getCaretCol() == 8);
+    text.render(backend);
+    bool caretWasOnFirstRow = false;
+    for (const auto& draw : backend.getDrawCalls()) {
+        if (draw.type == MockRenderer::DrawCall::Type::Rect && draw.bounds.width() == 1.0f
+            && draw.bounds.minY == TextArea::kPaddingY + 1.0f && draw.bounds.minX == 102.0f) {
+            caretWasOnFirstRow = true;
+        }
+    }
+    CHECK(caretWasOnFirstRow);
+    CHECK(ui.onKeyDown(UIKey_Home));
+    CHECK(text.getCaretCol() == 0);
+}
+
+TEST_CASE(textarea_key_navigation_reveals_the_active_caret) {
+    WideMockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+    TextArea text;
+    text.setSize(FVector2(120.0f, 75.0f));
+    std::wstring contents = L"start";
+    for (int i = 0; i < 16; ++i) contents += L"\nrow";
+    text.setText(contents);
+    text.setCaret(0, 0);
+    ui.setFocus(text.getDocumentAsFocusable());
+    for (int i = 0; i < 13; ++i) CHECK(ui.onKeyDown(UIKey_Down));
+    CHECK(text.getCaretLine() == 13);
+    CHECK(text.getScrollView()->getScrollOffset().y > 0);
+    CHECK(ui.onKeyDown(UIKey_Shift));
+    for (int i = 0; i < 13; ++i) CHECK(ui.onKeyDown(UIKey_Up));
+    ui.onKeyUp(UIKey_Shift);
+    CHECK(text.hasSelection());
+    CHECK(text.getCaretLine() == 0);
+    CHECK(text.getScrollView()->getScrollOffset().y <= TextArea::kPaddingY);
+}
+
+TEST_CASE(textarea_rewraps_inside_the_scrollbar_and_releases_its_width) {
+    WideMockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+    TextArea text;
+    text.setSize(FVector2(112.0f, 150.0f));
+    text.setWordWrap(true);
+    text.setText(L"abcdefghijklmnop");
+    ui.setFocus(text.getDocumentAsFocusable());
+    text.setCaret(0, 0);
+    CHECK(ui.onKeyDown(UIKey_End));
+    CHECK(text.getCaretCol() == 8);
+    text.setSize(FVector2(112.0f, 39.0f));
+    text.performLayout();
+    text.setCaret(0, 0);
+    CHECK(ui.onKeyDown(UIKey_End));
+    CHECK(text.getCaretCol() == 7);
+    const auto clip = text.getScrollView()->getClientRect();
+    text.render(backend);
+    int visibleTextRows = 0;
+    for (const auto& draw : backend.getDrawCalls()) {
+        if (draw.type != MockRenderer::DrawCall::Type::Text) continue;
+        if (draw.bounds.minY < clip.maxY) ++visibleTextRows;
+        CHECK(draw.bounds.maxX <= clip.maxX);
+    }
+    CHECK(visibleTextRows > 0);
+    text.setSize(FVector2(112.0f, 150.0f));
+    text.performLayout();
+    text.setCaret(0, 0);
+    CHECK(ui.onKeyDown(UIKey_End));
+    CHECK(text.getCaretCol() == 8);
 }
 
 // Audit H-R-1..3 + H-M-VisualLine: pre-fix, buildVisualLines rebuilt

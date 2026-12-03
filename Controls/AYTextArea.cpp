@@ -113,7 +113,7 @@ public:
         const math::FVector2 local = e.mousePos - getWorldBounds().getMin();
         int line = 0;
         int col = 0;
-        _owner->hitTestDocumentPosition(local, line, col);
+        const bool atVisualEnd = _owner->hitTestDocumentPosition(local, line, col);
         if (_lastClickTime >= 0.0f && line == _lastClickLine
             && std::abs(col - _lastClickCol) <= 1) {
             _owner->selectWordAt(line, col);
@@ -122,6 +122,7 @@ public:
             return true;
         }
         _owner->setCaret(line, col);
+        _owner->_caretAtVisualEnd = atVisualEnd;
         _owner->_selStartLine = line;
         _owner->_selStartCol = col;
         _owner->_selEndLine = line;
@@ -148,7 +149,7 @@ public:
         const math::FVector2 local = e.mousePos - getWorldBounds().getMin();
         int line = 0;
         int col = 0;
-        _owner->hitTestDocumentPosition(local, line, col);
+        _owner->_caretAtVisualEnd = _owner->hitTestDocumentPosition(local, line, col);
         _owner->_selStartLine = _dragAnchorLine;
         _owner->_selStartCol = _dragAnchorCol;
         _owner->_selEndLine = line;
@@ -251,23 +252,9 @@ public:
         int line = _owner->_caretLine;
         int col  = _owner->_caretCol;
         const int fontSize = _owner->effectiveFontSize();
-        const float availableWidth = std::max(
-            1.0f, _owner->getSize().x - _owner->textStartX()
-                - TextArea::kPaddingX);
-        const std::vector<TextArea::VisualLine> visual =
-            _owner->buildVisualLines(availableWidth);
-        auto currentVisualIndex = [&]() -> int {
-            for (size_t i = 0; i < visual.size(); ++i) {
-                if (visual[i].logicalLine != line) continue;
-                const bool lastForLogical = i + 1u == visual.size()
-                    || visual[i + 1u].logicalLine != line;
-                if (col >= visual[i].startCol
-                    && (col < visual[i].endCol || lastForLogical)) {
-                    return static_cast<int>(i);
-                }
-            }
-            return visual.empty() ? -1 : 0;
-        };
+        const auto& visual = _owner->buildVisualLines(_owner->visualLineWidth());
+        const int currentVisualIndex = static_cast<int>(_owner->visualCaretRow(visual));
+        bool atVisualEnd = false;
         switch (keyCode) {
         case UIKey_Left:
             if (col > 0) {
@@ -289,8 +276,8 @@ public:
             break;
         case UIKey_Up:
         case UIKey_Down: {
-            const int current = currentVisualIndex();
-            if (current >= 0) {
+            const int current = currentVisualIndex;
+            if (!visual.empty()) {
                 const int target = std::clamp(current
                     + (keyCode == UIKey_Up ? -1 : 1),
                     0, static_cast<int>(visual.size()) - 1);
@@ -301,18 +288,18 @@ public:
                 col = columnFromRangeX(_owner->_lines[line],
                     visual[target].startCol, visual[target].endCol, x,
                     fontSize);
+                atVisualEnd = col == visual[target].endCol;
             }
             break;
         }
         case UIKey_Home: {
-            const int current = currentVisualIndex();
-            col = current >= 0 ? visual[current].startCol : 0;
+            col = visual.empty() ? 0 : visual[currentVisualIndex].startCol;
             break;
         }
         case UIKey_End: {
-            const int current = currentVisualIndex();
-            col = current >= 0 ? visual[current].endCol
-                               : static_cast<int>(_owner->_lines[line].size());
+            col = visual.empty() ? static_cast<int>(_owner->_lines[line].size())
+                                 : visual[currentVisualIndex].endCol;
+            atVisualEnd = true;
             break;
         }
         case UIKey_Backspace: _owner->deleteLeft(); return true;
@@ -324,6 +311,8 @@ public:
         }
         if (shift) _owner->setCaretExtendingSelection(line, col);
         else _owner->setCaret(line, col);
+        _owner->_caretAtVisualEnd = atVisualEnd;
+        _owner->scrollCaretIntoView();
         return true;
     }
 
@@ -424,11 +413,7 @@ public:
         const int fontSize = _owner->effectiveFontSize();
         const float gutter = _owner->gutterWidth(&renderer);
         const float textOriginX = origin.x + _owner->textStartX(&renderer);
-        const float availableWidth = std::max(
-            1.0f, getSize().x - _owner->textStartX(&renderer)
-                - TextArea::kPaddingX);
-        const std::vector<TextArea::VisualLine> visual =
-            _owner->buildVisualLines(availableWidth, &renderer);
+        const auto& visual = _owner->buildVisualLines(_owner->visualLineWidth(&renderer), &renderer);
 
         // PR-Container-Shared-Contract: pushClip(pushClip(getClientRect()))).
         // TextDocument has no chrome of its own so getClientRect() ==
@@ -560,17 +545,7 @@ public:
 
         // Caret.
         if (hasFocus()) {
-            size_t caretRow = 0;
-            for (size_t i = 0; i < visual.size(); ++i) {
-                if (visual[i].logicalLine != _owner->_caretLine) continue;
-                const bool lastForLogical = i + 1u == visual.size()
-                    || visual[i + 1u].logicalLine != _owner->_caretLine;
-                if (_owner->_caretCol >= visual[i].startCol
-                    && (_owner->_caretCol < visual[i].endCol || lastForLogical)) {
-                    caretRow = i;
-                    break;
-                }
-            }
+            const size_t caretRow = _owner->visualCaretRow(visual);
             const TextArea::VisualLine& segment = visual[caretRow];
             const float x = textOriginX
                 + measureRangeWidth(lines[segment.logicalLine],
@@ -595,17 +570,7 @@ public:
                 const WidgetStyle* ws = StyleManager::get().getStyle(sid);
                 if (ws != nullptr) ulColor = ws->compositionUnderlineColor;
             }
-            size_t caretRow = 0;
-            for (size_t i = 0; i < visual.size(); ++i) {
-                if (visual[i].logicalLine != _owner->_caretLine) continue;
-                const bool lastForLogical = i + 1u == visual.size()
-                    || visual[i + 1u].logicalLine != _owner->_caretLine;
-                if (_owner->_caretCol >= visual[i].startCol
-                    && (_owner->_caretCol < visual[i].endCol || lastForLogical)) {
-                    caretRow = i;
-                    break;
-                }
-            }
+            const size_t caretRow = _owner->visualCaretRow(visual);
             const TextArea::VisualLine& caretSegment = visual[caretRow];
             const float caretX = measureRangeWidth(
                 lines[caretSegment.logicalLine],
@@ -941,6 +906,7 @@ void TextArea::setCaret(int line, int col) {
         _lines[line], static_cast<size_t>(std::max(0, col))));
     _caretLine = line;
     _caretCol = col;
+    _caretAtVisualEnd = false;
     clearSelection();
     invalidateDocument();
 }
@@ -959,6 +925,7 @@ void TextArea::setSelection(int sl, int sc, int el, int ec) {
     _selEndLine = el;   _selEndCol = ec;
     _caretLine = el;
     _caretCol = ec;
+    _caretAtVisualEnd = false;
     invalidateDocument();
 }
 
@@ -1279,17 +1246,54 @@ std::vector<TextArea::VisualLine>& TextArea::buildVisualLines(
     return _cachedVisualLines;
 }
 
-void TextArea::hitTestDocumentPosition(const math::FVector2& local,
+bool TextArea::hitTestDocumentPosition(const math::FVector2& local,
                                        int& line, int& col) const {
-    const float availableWidth = std::max(
-        1.0f, getSize().x - textStartX() - kPaddingX);
-    const std::vector<VisualLine> visual = buildVisualLines(availableWidth);
+    const auto& visual = buildVisualLines(visualLineWidth());
     int row = static_cast<int>((local.y - kPaddingY) / _lineHeight);
     row = std::clamp(row, 0, static_cast<int>(visual.size()) - 1);
     const VisualLine& segment = visual[static_cast<size_t>(row)];
     line = segment.logicalLine;
     col = columnFromRangeX(_lines[line], segment.startCol, segment.endCol,
                            local.x - textStartX(), effectiveFontSize());
+    return col == segment.endCol;
+}
+
+float TextArea::visualLineWidth(IRenderBackend* backend) const {
+    const float viewportRight = _scrollView != nullptr && _scrollView->getWidth() > 0.0f
+        ? _scrollView->getClientRect().maxX - _scrollView->getWorldBounds().minX
+        : getWidth();
+    return std::max(1.0f, viewportRight - textStartX(backend) - kPaddingX);
+}
+
+size_t TextArea::visualCaretRow(const std::vector<VisualLine>& visual) const {
+    for (size_t i = 0; i < visual.size(); ++i) {
+        const auto& row = visual[i];
+        if (row.logicalLine != _caretLine || _caretCol < row.startCol) continue;
+        const bool last = i + 1 == visual.size() || visual[i + 1].logicalLine != _caretLine;
+        if (_caretCol < row.endCol || (_caretCol == row.endCol && (_caretAtVisualEnd || last))) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+void TextArea::scrollCaretIntoView() {
+    if (_scrollView == nullptr || _document == nullptr) return;
+    const auto& visual = buildVisualLines(visualLineWidth());
+    const size_t rowIndex = visualCaretRow(visual);
+    const auto& row = visual[rowIndex];
+    const auto viewport = _scrollView->getClientRect();
+    const auto origin = _document->getWorldBounds().getMin();
+    const float x = origin.x + textStartX()
+        + measureRangeWidth(_lines[row.logicalLine], row.startCol, _caretCol, effectiveFontSize());
+    const float y = origin.y + kPaddingY + static_cast<float>(rowIndex) * _lineHeight;
+    const auto reveal = [](float start, float end, float min, float max) {
+        if (start < min) return start - min;
+        return std::max(0.0f, end - max);
+    };
+    const math::FVector2 delta(_wordWrap ? 0.0f : reveal(x, x + 1, viewport.minX, viewport.maxX),
+        reveal(y, y + _lineHeight, viewport.minY, viewport.maxY));
+    if (delta.x != 0.0f || delta.y != 0.0f) _scrollView->scrollBy(delta);
 }
 
 int TextArea::effectiveFontSize() const noexcept {
@@ -1363,24 +1367,36 @@ void TextArea::invalidateDocument() {
 
 void TextArea::syncDocumentSizeToContent() {
     if (_document == nullptr) return;
-    const float wrapWidthPx = std::max(
-        1.0f, getSize().x - textStartX() - kPaddingX);
-    const std::vector<VisualLine> visual = buildVisualLines(wrapWidthPx);
-    const float h = static_cast<float>(visual.size()) * _lineHeight
-        + 2.0f * kPaddingY;
-    // Width is set by ScrollView's layout pass — we provide a minimum
-    // hint that allows the longest line to fit if hbar were enabled.
-    float maxLineW = 0.0f;
-    for (const auto& l : _lines) {
-        const float w = measurePrefixWidth(
-            l, l.size(), nullptr, effectiveFontSize());
-        maxLineW = std::max(maxLineW, w + textStartX() + kPaddingX);
+    if (_scrollView != nullptr && _scrollView->getSize() != getSize()) {
+        _scrollView->setSize(getSize());
     }
-    const float contentWidth = _wordWrap ? getSize().x
-                                         : std::max(maxLineW, getSize().x);
-    _document->setSize(math::FVector2(contentWidth, h));
-    if (_scrollView != nullptr) {
-        _scrollView->setContentSize(_document->getSize());
+    const float inset = textStartX() + kPaddingX;
+    float contentWidth = getWidth();
+    if (!_wordWrap) {
+        for (const auto& l : _lines) {
+            const float width = measurePrefixWidth(l, l.size(), nullptr, effectiveFontSize());
+            contentWidth = std::max(contentWidth, width + inset);
+        }
+    }
+    const auto publishSize = [&](float wrapWidth) {
+        const float rows = static_cast<float>(buildVisualLines(wrapWidth).size());
+        _document->setSize(math::FVector2(contentWidth, rows * _lineHeight + 2.0f * kPaddingY));
+        if (_scrollView != nullptr) _scrollView->setContentSize(_document->getSize());
+    };
+    const float fullWidth = std::max(1.0f, getWidth() - inset);
+    const auto offset = _scrollView != nullptr ? _scrollView->getScrollOffset() : math::FVector2(0, 0);
+    publishSize(fullWidth);
+    if (_wordWrap && _scrollView != nullptr) {
+        // Establish overflow using the unoccluded width first. A border or
+        // newly visible vertical bar can tighten that width on the next pass.
+        float width = fullWidth;
+        for (int pass = 0; pass < 2; ++pass) {
+            const float clippedWidth = visualLineWidth();
+            if (clippedWidth == width) break;
+            width = clippedWidth;
+            publishSize(width);
+        }
+        if (offset != _scrollView->getScrollOffset()) _scrollView->setScrollOffset(offset);
     }
 }
 
@@ -1394,6 +1410,7 @@ void TextArea::performLayout() {
 }
 
 void TextArea::fireTextChanged() {
+    _caretAtVisualEnd = false;
     if (_onTextChanged) _onTextChanged(getText());
 }
 

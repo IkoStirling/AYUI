@@ -252,8 +252,11 @@ private:
     void fireTextChanged();
     std::vector<VisualLine>& buildVisualLines(
         float availableWidth, IRenderBackend* backend = nullptr) const;
-    void hitTestDocumentPosition(const math::FVector2& local,
-                                 int& line, int& col) const;
+    // Returns whether the hit is the upstream end of a wrapped row.
+    bool hitTestDocumentPosition(const math::FVector2& local, int& line, int& col) const;
+    float visualLineWidth(IRenderBackend* backend = nullptr) const;
+    size_t visualCaretRow(const std::vector<VisualLine>& visual) const;
+    void scrollCaretIntoView();
     int effectiveFontSize() const noexcept;
     float gutterWidth(IRenderBackend* backend = nullptr) const;
     float textStartX(IRenderBackend* backend = nullptr) const;
@@ -294,6 +297,7 @@ private:
     mutable size_t _visualLinesContentHash = 0u;
     mutable float _visualLinesWidth = -1.0f;
     mutable bool _visualLinesDirty = true;
+    bool _caretAtVisualEnd = false;
 
     int _caretLine = 0;
     int _caretCol  = 0;
