@@ -55,6 +55,7 @@ struct SvgPathData {
 struct SvgDocumentData {
     math::FRectangle viewBox;
     std::vector<SvgPathData> paths;
+    float opacity = 1.0f;
 };
 
 } // namespace detail
@@ -894,6 +895,8 @@ SvgDocument::Ptr SvgDocument::parse(std::string_view source, std::string* error)
 
     SvgPathStyle inheritedStyle;
     if (!applyStyleAttributes(rootAttributes, inheritedStyle, error)) return nullptr;
+    data->opacity = inheritedStyle.opacity;
+    inheritedStyle.opacity = 1.0f;
 
     size_t cursor = svgEnd + 1u;
     while (true) {
@@ -977,7 +980,7 @@ bool SvgDocument::draw(IRenderBackend& renderer, const math::FRectangle& bounds,
     const float viewWidth = _data->viewBox.maxX - _data->viewBox.minX;
     const float viewHeight = _data->viewBox.maxY - _data->viewBox.minY;
     if (targetWidth <= 0.0f || targetHeight <= 0.0f
-        || viewWidth <= 0.0f || viewHeight <= 0.0f) return false;
+        || viewWidth <= 0.0f || viewHeight <= 0.0f || _data->opacity <= 0.0f) return false;
 
     const float scale = std::min(targetWidth / viewWidth, targetHeight / viewHeight);
     const float originX = bounds.minX + (targetWidth - viewWidth * scale) * 0.5f
@@ -989,6 +992,16 @@ bool SvgDocument::draw(IRenderBackend& renderer, const math::FRectangle& bounds,
                               originY + point.y * scale);
     };
 
+    IRenderBackend::LayerHandle layer;
+    bool groupPaint = false;
+    if (_data->opacity < 1.0f) {
+        IRenderBackend::LayerDesc desc;
+        desc.logicalBounds = bounds;
+        desc.dpiScale = renderer.getUiScale();
+        layer = renderer.createLayer(desc);
+        if (layer.isValid()) groupPaint = renderer.beginLayerPaint(layer, {});
+    }
+    const float groupFallbackOpacity = groupPaint ? 1.0f : _data->opacity;
     bool submitted = false;
     for (const SvgPathData& path : _data->paths) {
         std::vector<FlattenedContour> contours =
@@ -1023,7 +1036,7 @@ bool SvgDocument::draw(IRenderBackend& renderer, const math::FRectangle& bounds,
             if (hasFill) {
                 renderer.setPathFillColor(handle,
                     resolvePaint(path.style.fill, currentColor,
-                                 path.style.opacity * path.style.fillOpacity));
+                                 groupFallbackOpacity * path.style.opacity * path.style.fillOpacity));
                 renderer.drawPath(handle, PathFillMode::Fill);
                 submitted = true;
             }
@@ -1044,7 +1057,7 @@ bool SvgDocument::draw(IRenderBackend& renderer, const math::FRectangle& bounds,
             if (hasStroke) {
                 renderer.setPathStrokeColor(handle,
                     resolvePaint(path.style.stroke, currentColor,
-                                 path.style.opacity * path.style.strokeOpacity));
+                                 groupFallbackOpacity * path.style.opacity * path.style.strokeOpacity));
                 renderer.setPathStrokeWidth(handle, path.style.strokeWidth * scale);
                 renderer.setPathStrokeStyle(handle, path.style.strokeCap,
                                             path.style.strokeJoin,
@@ -1055,6 +1068,11 @@ bool SvgDocument::draw(IRenderBackend& renderer, const math::FRectangle& bounds,
             renderer.releasePath(handle);
         }
     }
+    if (groupPaint) {
+        renderer.endLayerPaint(layer);
+        if (submitted) renderer.compositeLayer(layer, bounds, _data->opacity);
+    }
+    if (layer.isValid()) renderer.releaseLayer(layer);
     return submitted;
 }
 

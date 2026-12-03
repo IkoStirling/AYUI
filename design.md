@@ -1172,6 +1172,7 @@ Basics/Images/Input/Collections/Layout/Capabilities/Backend/Product 为 `7 → 7
    recipe；AYRenderer 共享一套 tessellation/submit 路径实现凹多边形、曲线、连续 contour、
    cap/join stroke、winding hole 与嵌套 stencil clip。`SvgDocument`/`SvgIcon`/Button icon slot
    直接消费安全 SVG path 子集。path fill/clip 是显式排序屏障，两种 batch mode 不复制实现。
+   支持离屏图层的后端会先合成 SVG 路径，再对整组应用根透明度。
    下一阶段是完整 fill-rule/boolean、transform/CSS/clip 语义和 AA fringe。
 5. **产品化能力（第二阶段完成）**：Widget 使用逻辑 DIP，DPI/UI scale 在输入和最终 raster
    边界闭环；无障碍 snapshot/action、Theme/Widget 两级继承、TabStrip Scroll/Compress/Clip、

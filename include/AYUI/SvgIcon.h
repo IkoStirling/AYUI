@@ -29,8 +29,8 @@ public:
     bool empty() const;
 
     // Draws with SVG preserveAspectRatio="xMidYMid meet" semantics. Paints
-    // authored as currentColor resolve to currentColor; explicit SVG colors
-    // remain unchanged.
+    // authored as currentColor resolve to the supplied color. Render targets
+    // apply root opacity to the composed paths.
     bool draw(IRenderBackend& renderer, const math::FRectangle& bounds,
               const math::FVector4& currentColor) const;
 
