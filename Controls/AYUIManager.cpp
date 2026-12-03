@@ -2492,7 +2492,26 @@ void UIManager::clearFocusNoDispatch(Widget* candidate) {
     }
 }
 
+namespace {
+bool isHiddenInWidgetTree(const Widget* widget) {
+    for (; widget != nullptr; widget = widget->getParent()) {
+        if (!widget->isVisible()) return true;
+    }
+    return false;
+}
+} // namespace
+
+void UIManager::clearHiddenInputTargets() {
+    if (isHiddenInWidgetTree(_compositionOwner)) {
+        cancelComposition(_compositionOwner);
+    }
+    if (isHiddenInWidgetTree(_focusedWidget)) {
+        setFocus(nullptr);
+    }
+}
+
 void UIManager::setFocus(Widget* widget) {
+    if (isHiddenInWidgetTree(widget)) widget = nullptr;
     if (_focusedWidget == widget) {
         return;
     }
@@ -2539,6 +2558,7 @@ bool UIManager::isTextEditing(Widget* w) {
 bool UIManager::onKeyDown(int keyCode) {
     // D5 self-active — see the onMouseMove guard comment.
     const ActiveScope selfGuard(this);
+    clearHiddenInputTargets();
     // Phase B (S3) keyboard nav — modifier tracking + Tab interception
     // happen BEFORE delegating to the focused widget. Widgets must NOT
     // see modifier keys or Tab (TextInput.swallow Tab defensively too).
@@ -2640,6 +2660,7 @@ bool UIManager::onKeyDown(int keyCode) {
 bool UIManager::onKeyUp(int keyCode) {
     // D5 self-active — see the onMouseMove guard comment.
     const ActiveScope selfGuard(this);
+    clearHiddenInputTargets();
     if (keyCode == UIKey_Shift || keyCode == UIKey_Control || keyCode == UIKey_Alt) {
         const uint32_t bit = 1u << (keyCode - UIKey_Shift);
         _modifiers &= ~bit;
@@ -2653,12 +2674,14 @@ bool UIManager::onKeyUp(int keyCode) {
 bool UIManager::onTextInput(wchar_t ch) {
     // D5 self-active — see the onMouseMove guard comment.
     const ActiveScope selfGuard(this);
+    clearHiddenInputTargets();
     if (_focusedWidget == nullptr) return false;
     return _focusedWidget->onTextInput(ch);
 }
 
 bool UIManager::onTextInputText(const std::wstring& text) {
     const ActiveScope selfGuard(this);
+    clearHiddenInputTargets();
     if (_focusedWidget == nullptr || text.empty()) return false;
     return _focusedWidget->onTextInputText(text);
 }
@@ -2696,20 +2719,16 @@ bool UIManager::onDeviceKeyUp(::ayt::device::KeyCode kc) {
 // =============================================================================
 
 bool UIManager::onDeviceChar(const char* utf8, int byteCount) {
-    // D5 self-active — see the onMouseMove guard comment.
-    const ActiveScope selfGuard(this);
     // Empty/null payload is a no-op (some platforms emit zero-length
     // chunks; we don't want to fire onTextInput with nothing).
     if (utf8 == nullptr || byteCount <= 0) return false;
-    if (_focusedWidget == nullptr) return false;
 
-    const std::wstring committed = decodeUtf8Text(
-        std::string(utf8, static_cast<size_t>(byteCount)));
-    if (committed.empty()) return false;
-    return _focusedWidget->onTextInputText(committed);
+    return onTextInputText(decodeUtf8Text(std::string(utf8, static_cast<size_t>(byteCount))));
 }
 
 void UIManager::onDeviceCompositionStart(const std::string& text, int caret) {
+    const ActiveScope selfGuard(this);
+    clearHiddenInputTargets();
     if (_focusedWidget == nullptr) return;
     // Start sets _compositionOwner to the focused widget. If a previous
     // composition is still "live" on a different widget (host glitch),
@@ -2727,6 +2746,8 @@ void UIManager::onDeviceCompositionStart(const std::string& text, int caret) {
 }
 
 void UIManager::onDeviceCompositionUpdate(const std::string& text, int caret) {
+    const ActiveScope selfGuard(this);
+    clearHiddenInputTargets();
     if (_focusedWidget == nullptr) return;
     // Promote-to-Start: if no Start was seen, treat this update as the
     // opening preview. Some Linux IBuses + macOS skip Start entirely.
@@ -2749,6 +2770,8 @@ void UIManager::onDeviceCompositionUpdate(const std::string& text, int caret) {
 }
 
 void UIManager::onDeviceCompositionEnd(const std::string& committed) {
+    const ActiveScope selfGuard(this);
+    clearHiddenInputTargets();
     if (!_composing || _compositionOwner == nullptr) return;
     // Capture owner pointer locally; the End hook may trigger logic
     // that calls cancelComposition (defensive) which would null

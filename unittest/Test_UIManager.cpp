@@ -6,6 +6,7 @@
 #include "AYUI/MockRenderer.h"
 #include "AYUI/Button.h"
 #include "AYUI/TabStrip.h"
+#include "AYUI/TabControl.h"
 #include "AYUI/TextInput.h"
 #include "AYUI/TextArea.h"
 #include "AYUI/Window.h"
@@ -24,6 +25,77 @@ using namespace ayt::ui;
 using namespace ayt::math;
 
 TEST_SUITE(AYUI_UIManager)
+
+TEST_CASE(hidden_text_field_drops_focus_before_keyboard_and_text_input) {
+    MockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+    auto* input = new TextInput();
+    input->setText(L"Original");
+    ui.root()->addChild(input);
+    ui.setFocus(input);
+    input->setVisible(false);
+
+    CHECK_FALSE(ui.onKeyDown(UIKey_Backspace));
+    CHECK_FALSE(ui.onTextInput(L'X'));
+    CHECK_FALSE(ui.onDeviceChar("Y", 1));
+    CHECK(input->getText() == L"Original");
+    CHECK(ui.getFocusedWidget() == nullptr);
+
+    input->setVisible(true);
+    CHECK_FALSE(ui.onTextInputText(L"Z"));
+    ui.setFocus(input);
+    CHECK(ui.onTextInput(L'X'));
+    CHECK(input->getText() == L"OriginalX");
+    ui.shutdown();
+}
+
+TEST_CASE(hidden_parent_cancels_focused_input_composition) {
+    MockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+    auto* parent = new CompoundWidget();
+    auto* input = new TextInput();
+    input->setText(L"Original");
+    parent->addChild(input);
+    ui.root()->addChild(parent);
+    std::vector<bool> editingFocus;
+    ui.onTextEditingFocusChanged = [&](bool enabled) { editingFocus.push_back(enabled); };
+    ui.setFocus(input);
+    ui.onDeviceCompositionStart("test", 4);
+    CHECK(input->isComposing());
+
+    parent->setVisible(false);
+    ui.onDeviceCompositionEnd("test");
+    CHECK_FALSE(input->isComposing());
+    CHECK(input->getText() == L"Original");
+    CHECK(ui.getFocusedWidget() == nullptr);
+    CHECK((editingFocus == std::vector<bool>{true, false}));
+    ui.shutdown();
+}
+
+TEST_CASE(switching_tabs_drops_keyboard_focus_from_detached_page) {
+    MockRenderer backend;
+    UIManager ui;
+    ui.initialize(&backend);
+    TextInput first;
+    TextInput second;
+    auto* tabs = new TabControl();
+    ui.root()->addChild(tabs);
+    tabs->addTab(L"First", &first);
+    tabs->addTab(L"Second", &second);
+    tabs->setSelectedIndex(0);
+    first.setText(L"One");
+    ui.setFocus(&first);
+
+    tabs->setSelectedIndex(1);
+    CHECK(first.getParent() == nullptr);
+    CHECK(ui.getFocusedWidget() == nullptr);
+    CHECK_FALSE(ui.onDeviceChar("X", 1));
+    CHECK(first.getText() == L"One");
+    CHECK(second.getText().empty());
+    ui.shutdown();
+}
 
 TEST_CASE(test_uimanager_load_and_render) {
     MockRenderer backend;

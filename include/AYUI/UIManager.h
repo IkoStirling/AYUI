@@ -317,10 +317,9 @@ public:
 
     // C-3 focus + keyboard routing. setFocus replaces the currently
     // focused widget (if any) with the new one; pass nullptr to drop
-    // focus. onKeyDown / onKeyUp route to the focused widget if it
-    // exists and is visible / not destroyed. onTextInput routes typed
-    // characters to the focused widget. Returns true if the event was
-    // consumed.
+    // focus. Keyboard, text and IME input drop focus when the focused
+    // widget or any of its ancestors is hidden. Returns true if the
+    // corresponding key or text event was consumed.
     void  setFocus(Widget* widget);
     Widget* getFocusedWidget() const { return _focusedWidget; }
     bool  onKeyDown(int keyCode);
@@ -667,6 +666,7 @@ private:
     // onTextEditingFocusChanged callback gate. nullptr returns false.
     static bool isTextEditing(Widget* w);
     void publishTextEditingFocus(bool enabled);
+    void clearHiddenInputTargets();
 };
 
 } // namespace ayt::ui
