@@ -20,6 +20,7 @@ void RadioButton::setChecked(bool checked) {
     }
     const bool becameSelected = checked && !_checked;
     _checked = checked;
+    markDirty();
     if (becameSelected && _onSelected) {
         _onSelected();
     }
@@ -60,6 +61,7 @@ bool RadioButton::onMouseButtonUp(const UIMouseEvent& e) {
         const bool becameSelected = !_checked;
         _checked = true;
         _state = ButtonState::Hovered;
+        markDirty();
         if (becameSelected && _onSelected) {
             _onSelected();
         }
@@ -72,6 +74,7 @@ bool RadioButton::onMouseButtonUp(const UIMouseEvent& e) {
         return true;
     }
     _state = ButtonState::Normal;
+    markDirty();
     return false;
 }
 

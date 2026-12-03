@@ -140,22 +140,13 @@ bool Slider::onMouseButtonDown(const UIMouseEvent& e) {
         return false;
     }
     _dragging = true;
+    _isPressed = true;
+    _state = ButtonState::Pressed;
+    markDirty();
     // Click anywhere on the slider jumps the value to that point. The
     // drag updates flow through onMouseMove — but a single-click without
     // a subsequent move should still move the handle, so update here.
-    const float trackW = getTrackRect().maxX - getTrackRect().minX;
-    if (trackW > 0.0f) {
-        const float nx = clampValueToRange(
-            (e.mousePos.x - getTrackRect().minX) / trackW, 0.0f, 1.0f);
-        applyNormalized(nx);
-    } else {
-        applyNormalized(0.5f);
-    }
-    // State transitions: base state machine doesn't know about dragging,
-    // so we leave state Normal (pointer is over the slider; base state
-    // machine will flip to Hovered via its own onMouseMove if applicable).
-    _state = ButtonState::Pressed;
-    markDirty();
+    if (!applyPointerPosition(e.mousePos.x)) applyNormalized(0.5f);
     return true;
 }
 
@@ -163,54 +154,40 @@ bool Slider::onMouseMove(const UIMouseEvent& e) {
     // Base state-machine hover update happens FIRST (covers the path
     // where the user is dragging and the cursor briefly leaves the
     // handle — the track still reads as hovered).
-    InteractiveWidget::onMouseMove(e);
-    if (!_enabled || !_dragging) {
-        return InteractiveWidget::onMouseMove(e) || _dragging;
-    }
-    const math::FRectangle track = getTrackRect();
-    const float trackW = track.maxX - track.minX;
-    if (trackW <= 0.0f) {
-        return true;
-    }
-    const float nx = clampValueToRange(
-        (e.mousePos.x - track.minX) / trackW, 0.0f, 1.0f);
-    applyNormalized(nx);
+    const bool hovered = InteractiveWidget::onMouseMove(e);
+    if (!isDragging()) return hovered;
+    applyPointerPosition(e.mousePos.x);
     return true;
 }
 
 bool Slider::onMouseButtonUp(const UIMouseEvent& e) {
-    if (!_enabled) {
+    if (e.mouseButton != 0 || !isDragging()) {
         return false;
     }
-    if (e.mouseButton != 0) {
-        return false;
-    }
-    if (!_dragging) {
-        return false;
-    }
-    (void)e;
     _dragging = false;
-    // No state transition needed — base state machine will recompute on
-    // the next onMouseMove. We DO need to make sure drag-end doesn't
-    // leave a stale _isPressed=true (the base class doesn't know about
-    // drag; we mirror it via _state).
-    if (_isPressed) {
-        _isPressed = false;
-    }
+    _isPressed = false;
+    _isMouseOver = getWorldBounds().contains(e.mousePos);
     _state = (_isMouseOver ? ButtonState::Hovered : ButtonState::Normal);
     markDirty();
+    applyPointerPosition(e.mousePos.x);
     return true;
 }
 
 void Slider::onMouseLeave() {
+    if (!isDragging()) InteractiveWidget::onMouseLeave();
+    else _isMouseOver = false;
+}
+
+void Slider::onCaptureCancelled() {
+    _dragging = false;
     InteractiveWidget::onMouseLeave();
-    // onMouseLeave from the base class clears _isMouseOver + _isPressed
-    // and demotes state to Normal. We don't need to clear _dragging
-    // here because the UIManager keeps the captured mouse on us and
-    // the drag ends only on a real mouse-up; onMouseLeave alone doesn't
-    // end the drag, but UIManager::endStuckSplitterDrags / future
-    // analogous recovery handles capture-loss cases (out of scope for
-    // Slider v1 — captured mouse + drag-end is the standard path).
+}
+
+bool Slider::applyPointerPosition(float x) {
+    const auto track = getTrackRect();
+    if (track.width() <= 0.0f) return false;
+    applyNormalized(clampValueToRange((x - track.minX) / track.width(), 0.0f, 1.0f));
+    return true;
 }
 
 void Slider::applyNormalized(float nx) {

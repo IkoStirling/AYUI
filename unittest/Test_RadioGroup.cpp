@@ -3,7 +3,10 @@
 #include "AYUI/RadioButton.h"
 #include "AYUI/WidgetFactory.h"
 #include "AYUI/MockRenderer.h"
+#include "AYUI/UIManager.h"
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <vector>
 
@@ -109,6 +112,42 @@ TEST_CASE(radiogroup_click_deselects_peers) {
     CHECK_FALSE(c.isChecked());
     CHECK(g.getSelected() == &b);
     CHECK(g.getSelectedIndex() == 1);
+}
+
+TEST_CASE(radiogroup_switch_repaints_both_retained_selection_indicators) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(640.0f, 480.0f);
+    RadioButton first, second;
+    first.setPosition({20.0f, 10.0f});
+    second.setPosition({180.0f, 10.0f});
+    ui.root()->addChildExternal(&first);
+    ui.root()->addChildExternal(&second);
+    RadioGroup group;
+    CHECK(group.add(&first));
+    CHECK(group.add(&second));
+    group.setSelectedIndex(0);
+    const auto hasDot = [&renderer](RadioButton& radio) {
+        renderer.beginFrame();
+        radio.render(renderer);
+        return std::ranges::any_of(renderer.getDrawCalls(), [](const auto& call) {
+            return call.type == MockRenderer::DrawCall::Rect
+                && std::abs(call.color.x - 0.18f) < 0.0001f
+                && std::abs(call.color.y - 0.45f) < 0.0001f
+                && std::abs(call.color.z - 0.78f) < 0.0001f;
+        });
+    };
+    CHECK(hasDot(first));
+    CHECK(ui.onMouseButtonDown(190.0f, 22.0f, 0));
+    CHECK_FALSE(hasDot(second));
+    CHECK(ui.onMouseButtonUp(190.0f, 22.0f, 0));
+    CHECK(group.getSelected() == &second);
+    CHECK_FALSE(hasDot(first));
+    CHECK(hasDot(second));
+    ui.root()->removeChild(&first);
+    ui.root()->removeChild(&second);
+    ui.shutdown();
 }
 
 // 7. setSelectedIndex() programmatically selects one and deselects peers.

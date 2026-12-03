@@ -96,6 +96,39 @@ TEST_CASE(slider_click_sets_value_to_click_position) {
     CHECK_FALSE(s.isDragging());
 }
 
+TEST_CASE(slider_handles_release_position_and_cancels_disabled_drag) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    ui.setClientSize(640.0f, 480.0f);
+    Slider slider;
+    slider.setSize({200.0f, 24.0f});
+    slider.setPosition({20.0f, 60.0f});
+    ui.root()->addChildExternal(&slider);
+
+    CHECK(ui.onMouseButtonDown(70.0f, 72.0f, 0));
+    CHECK(ui.onMouseButtonUp(170.0f, 72.0f, 0));
+    CHECK_FLOAT_EQ(slider.getValue(), 0.75f, 1e-5f);
+    CHECK_FALSE(slider.isDragging());
+
+    CHECK(ui.onMouseButtonDown(70.0f, 72.0f, 0));
+    static_cast<InteractiveWidget&>(slider).setEnabled(false);
+    CHECK_FALSE(slider.isDragging());
+    ui.onMouseButtonUp(70.0f, 72.0f, 0);
+    slider.setEnabled(true);
+    ui.onMouseMove(170.0f, 72.0f);
+    CHECK_FLOAT_EQ(slider.getValue(), 0.25f, 1e-5f);
+    CHECK_FALSE(slider.isDragging());
+
+    CHECK(ui.onMouseButtonDown(70.0f, 72.0f, 0));
+    ui.cancelCapture();
+    ui.onMouseMove(170.0f, 72.0f);
+    CHECK_FALSE(slider.isDragging());
+    CHECK_FLOAT_EQ(slider.getValue(), 0.25f, 1e-5f);
+    ui.root()->removeChild(&slider);
+    ui.shutdown();
+}
+
 // C-7: dragging continuously updates _value. The down event sets the
 // initial value; moves re-update until mouse-up.
 TEST_CASE(slider_drag_updates_value) {

@@ -62,7 +62,7 @@ public:
         _onValueChanged = std::move(cb);
     }
 
-    bool isDragging() const { return _dragging; }
+    bool isDragging() const { return _dragging && _isPressed; }
 
     // Hit / render helpers exposed for tests + render.
     math::FRectangle getTrackRect() const;
@@ -73,6 +73,7 @@ public:
     bool onMouseMove(const UIMouseEvent& e) override;
     bool onMouseButtonUp(const UIMouseEvent& e) override;
     void onMouseLeave() override;
+    void onCaptureCancelled() override;
 
 protected:
     void onRender(IRenderBackend& renderer) override;
@@ -80,6 +81,8 @@ protected:
     // Apply a normalized (0..1) click position on the track, clamping and
     // updating _value. No-op when _min == _max (degenerate range).
     void applyNormalized(float nx);
+
+    bool applyPointerPosition(float x);
 
     float _min = 0.0f;
     float _max = 1.0f;
