@@ -376,6 +376,32 @@ TEST_CASE(sequence_carries_large_delta_into_the_next_step) {
     CHECK_FLOAT_EQ(value, 3.0f, 1e-5f);
 }
 
+TEST_CASE(sequence_completion_callback_can_cancel_before_the_next_step) {
+    AnimationSettings::get().reset();
+    for (const float duration : {0.0f, 100.0f}) {
+        AnimationSequence sequence;
+        int sequenceCancelled = 0;
+        int sequenceCompleted = 0;
+        int secondWrites = 0;
+        AnimationTimeline first;
+        first.addFloatTrack({{0.0f, 0.0f}, {duration, 1.0f}}, [](float) {});
+        first.setCallbacks({.onCompleted = [&] { sequence.cancel(); }});
+        AnimationTimeline second;
+        second.addFloatTrack({{0.0f, 5.0f}, {100.0f, 10.0f}},
+                            [&](float) { ++secondWrites; });
+        sequence.append(std::move(first)).then(std::move(second));
+        sequence.setCallbacks({.onCompleted = [&] { ++sequenceCompleted; },
+                               .onCancelled = [&] { ++sequenceCancelled; }});
+        sequence.play();
+        sequence.tick(0.2f);
+        CHECK(sequence.getState() == AnimationPlaybackState::Cancelled);
+        CHECK(sequence.getCurrentIndex() == 0u);
+        CHECK(sequenceCancelled == 1);
+        CHECK(sequenceCompleted == 0);
+        CHECK(secondWrites == 0);
+    }
+}
+
 TEST_CASE(timeline_and_sequence_pause_cancel_callbacks_fire_once) {
     AnimationSettings::get().reset();
     float timelineValue = 0.0f;

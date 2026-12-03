@@ -852,7 +852,7 @@ opacity 回归测试。动画产品化层随后完成：
   允许超出范围。文档、Designer 预览和运行时 Timeline 调用同一个求值函数。
 - reduced-motion 可由宿主 provider 覆盖；Windows 默认桥接系统 client-area animation 偏好。AYUI
   不自行轮询，宿主在启动与平台设置变化时显式刷新，避免把窗口消息机制耦合进 UI 语义层。
-- `AnimationSequence::append().then()` 串行播放 Timeline，并提供序列级完成/取消与 pause/resume；
+- `AnimationSequence::append().then()` 串行播放 Timeline，并提供序列级完成/取消与 pause/resume。步骤完成回调可暂停或取消序列，状态变更先于后续步骤播放。
   一帧越过步骤终点时，未消费的 `dt` 会继续推进后续步骤，避免低帧率下序列被人为拉长。
 - Style JSON 支持 `states.normal/hovered/pressed/disabled.backgroundColor`（以及紧凑的
   `stateColors` 写法）和 `transition.backgroundColor.{durationMs,curve}`。Button、CheckBox、

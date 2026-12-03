@@ -426,20 +426,15 @@ void AnimationSequence::play() {
 }
 
 void AnimationSequence::startCurrent() {
-    if (_currentIndex >= _steps.size()) {
-        complete();
-        return;
-    }
-    _steps[_currentIndex].play();
-    // Zero-duration/reduced-motion steps complete synchronously. Advance all
-    // such steps now so a reduced-motion sequence reaches its final state in
-    // the same call to play().
-    while (_currentIndex < _steps.size()
-           && _steps[_currentIndex].getState() == AnimationPlaybackState::Completed) {
+    while (_state == AnimationPlaybackState::Running && _currentIndex < _steps.size()) {
+        const auto index = _currentIndex;
+        _steps[index].play();
+        // A synchronous step callback can cancel or pause its owning sequence.
+        if (_state != AnimationPlaybackState::Running || _currentIndex != index
+            || _steps[index].getState() != AnimationPlaybackState::Completed) return;
         ++_currentIndex;
-        if (_currentIndex < _steps.size()) _steps[_currentIndex].play();
     }
-    if (_currentIndex >= _steps.size()) complete();
+    if (_state == AnimationPlaybackState::Running) complete();
 }
 
 void AnimationSequence::pause() {
@@ -457,10 +452,10 @@ void AnimationSequence::resume() {
 void AnimationSequence::cancel() {
     if (_state != AnimationPlaybackState::Running
         && _state != AnimationPlaybackState::Paused) return;
-    if (_currentIndex < _steps.size()) _steps[_currentIndex].cancel();
     _state = AnimationPlaybackState::Cancelled;
     auto callback = std::move(_callbacks.onCancelled);
     _callbacks.onCompleted = {};
+    if (_currentIndex < _steps.size()) _steps[_currentIndex].cancel();
     if (callback) callback();
 }
 
@@ -479,8 +474,10 @@ void AnimationSequence::tick(float dt) {
     float remaining = std::max(0.0f, dt);
     while (_state == AnimationPlaybackState::Running
            && _currentIndex < _steps.size()) {
-        remaining = _steps[_currentIndex].advance(remaining);
-        if (_steps[_currentIndex].getState()
+        const auto index = _currentIndex;
+        remaining = _steps[index].advance(remaining);
+        if (_state != AnimationPlaybackState::Running || _currentIndex != index
+            || _steps[index].getState()
             != AnimationPlaybackState::Completed) return;
         ++_currentIndex;
         startCurrent();
