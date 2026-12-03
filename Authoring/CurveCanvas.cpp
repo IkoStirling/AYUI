@@ -361,16 +361,18 @@ bool CurveCanvas::onMouseMove(
     if (_dragHit.kind == HitKind::Key) {
         if (_selection->keyIds.size() > 1u) {
             const auto plot = plotBounds();
+            const float width = std::max(1.0f, plot.maxX - plot.minX);
+            const float height = std::max(1.0f, plot.maxY - plot.minY);
             const double frame = track.snapIntervalSeconds > 0.0
                 ? track.snapIntervalSeconds : 0.0;
             double deltaTime = (event.mousePos.x - _lastPointer.x)
-                / std::max(1.0f, plot.maxX - plot.minX) * _viewDuration;
+                / width * _viewDuration;
             if (frame > 0.0) {
                 deltaTime = snapTimeToInterval(deltaTime, frame);
             }
             const float deltaValue = std::round(
                 (-(event.mousePos.y - _lastPointer.y)
-                    / std::max(1.0f, plot.maxY - plot.minY) * _valueSpan)
+                    / height * _valueSpan)
                     * 1000.0f) / 1000.0f;
             const auto primary = std::find(_selection->keyIds.begin(),
                 _selection->keyIds.end(), _dragHit.keyId);
@@ -383,7 +385,11 @@ bool CurveCanvas::onMouseMove(
                 TimelineSelectionOps::remap(*_selection, previousIds, updatedIds);
                 _dragHit.keyId = _selection->keyIds[std::min(primaryIndex, _selection->keyIds.size() - 1u)];
                 _gestureChanged = true;
-                _lastPointer = event.mousePos;
+                // Consume the quantized movement. Each axis keeps its own remainder.
+                _lastPointer.x = frame > 0.0
+                    ? _lastPointer.x + static_cast<float>(deltaTime / _viewDuration * width)
+                    : event.mousePos.x;
+                _lastPointer.y -= deltaValue / _valueSpan * height;
                 if (_onSelectionChanged) {
                     _onSelectionChanged(_selection->primaryKeyId, _dragHit.component);
                 }

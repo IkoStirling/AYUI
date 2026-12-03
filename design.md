@@ -75,6 +75,7 @@ frame.replayFlush(uiBackend);
 AYEditor 的动画页已迁移到该层；UI Layout 时间轴复用秒制坐标与手势阶段顺序，
 仍保留其毫秒 API、专用滚动视图和 Bezier/Spring 编辑，并未替换为通用 Dope Sheet。
 快照及曲线采样按内容版本/视区缓存，播放头更新不重建资源快照或重采样。
+DopeSheet 命中最近的可见关键帧。多选曲线拖动分别累积横向时间与纵向数值的量化余量。
 契约、限制和新页面接入示例见 [docs/curve-editor.md](docs/curve-editor.md)。
 
 共享作者层已进一步覆盖秒/帧标尺、可见行布局、owner 手势会话、版本刷新分流、

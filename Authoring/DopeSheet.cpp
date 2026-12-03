@@ -86,6 +86,8 @@ DopeSheet::KeyHit DopeSheet::hitKey(
     const auto& keys = snapshot->keys;
     const TimelineRowLayout rows{plotBounds().minY, kRowHeight, 0.0};
     const auto visible = rows.visibleRows(tracks.size(), plotBounds().maxY - plotBounds().minY);
+    KeyHit best;
+    float bestDistanceSquared = 100.0f;
     for (std::size_t row = visible.first; row < visible.second; ++row) {
         const float y = static_cast<float>(rows.rowCenter(row));
         for (const auto index : _rowKeys[row]) {
@@ -93,12 +95,14 @@ DopeSheet::KeyHit DopeSheet::hitKey(
             const ayt::math::FVector2 center{worldX(key.timeSeconds), y};
             const float dx = point.x - center.x;
             const float dy = point.y - center.y;
-            if (dx * dx + dy * dy <= 100.0f) {
-                return {key.trackId, key.id};
+            const float distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared <= bestDistanceSquared) {
+                bestDistanceSquared = distanceSquared;
+                best = {key.trackId, key.id};
             }
         }
     }
-    return {};
+    return best;
 }
 
 bool DopeSheet::onMouseButtonDown(

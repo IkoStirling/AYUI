@@ -72,6 +72,15 @@ public:
     }
     bool transformKeys(std::vector<std::string>& ids, double delta,
                        std::size_t, float value) override {
+        if (ids == std::vector<std::string>({"a", "b"}) && (delta != 0.0 || value != 0.0f)) {
+            auto updated = std::make_shared<ayt::ui::authoring::CurveTrack>(*currentCurve);
+            for (auto& key : updated->keys) {
+                key.timeSeconds += delta;
+                key.values[0] += value;
+            }
+            currentCurve = updated;
+            return true;
+        }
         if (value != 0 || ids != std::vector<std::string>({"cue-opaque", "other-key"})) return false;
         eventTime = std::clamp(eventTime + delta, 0.0, 1.0);
         publish();
@@ -91,6 +100,54 @@ public:
 }
 
 TEST_SUITE(AYUI_CurveEditor)
+
+TEST_CASE(dope_sheet_picks_the_closest_rendered_key) {
+    using namespace ayt::ui::authoring;
+    auto source = std::make_shared<TestCurveOwner>();
+    auto snapshot = std::make_shared<TimelineSnapshot>(*source->currentTimeline);
+    snapshot->keys.push_back({"right-key", "cue-row", 0.51});
+    source->currentTimeline = snapshot;
+    DopeSheet view(source);
+    view.setSize({640, 180});
+    ayt::ui::MockRenderer renderer;
+    view.render(renderer);
+    CHECK(view.onMouseButtonDown({{408.72f, 34.0f}, 0}));
+    CHECK(source->selectionState()->primaryKeyId == "right-key");
+    view.onCaptureCancelled();
+}
+
+TEST_CASE(multikey_curve_drag_keeps_subframe_pointer_movement) {
+    using namespace ayt::ui::authoring;
+    const auto drag = [](int steps) {
+        auto source = std::make_shared<TestCurveOwner>();
+        auto track = std::make_shared<CurveTrack>(*source->currentCurve);
+        track->snapIntervalSeconds = 0.01;
+        source->currentCurve = track;
+        CurveCanvas view(source);
+        view.setSize({640, 230});
+        view.setTrackId("gain");
+        view.selectAllKeys();
+        ayt::ui::MockRenderer renderer;
+        view.render(renderer);
+        const float x = 48.0f;
+        const float y = 18.0f + 1.15f / 1.3f * 192.0f;
+        CHECK(view.onMouseButtonDown({{x, y}, 0}));
+        for (int i = 1; i <= steps; ++i) {
+            const float move = 20.0f * i / steps;
+            CHECK(view.onMouseMove({{x + move, y - move}, 0}));
+        }
+        CHECK(view.onMouseButtonUp({{x + 20.0f, y - 20.0f}, 0}));
+        CHECK(source->commits == 1);
+        return source->currentCurve;
+    };
+    const auto single = drag(1);
+    const auto incremental = drag(20);
+    CHECK(single->keys.front().timeSeconds > 0.025);
+    for (size_t index = 0; index < single->keys.size(); ++index) {
+        CHECK(std::fabs(single->keys[index].timeSeconds - incremental->keys[index].timeSeconds) < 1e-6);
+        CHECK_FLOAT_EQ(single->keys[index].values[0], incremental->keys[index].values[0], 1e-5f);
+    }
+}
 
 TEST_CASE(large_selection_and_timeline_index_reuse_content_not_playhead) {
     using namespace ayt::ui::authoring;
