@@ -52,6 +52,66 @@ void resetG11State() {
 
 TEST_SUITE(AYUI_Theme_G11)
 
+TEST_CASE(widget_style_cache_keeps_inherited_panel_token_colors_distinct) {
+    resetG11State();
+    StyleSheet sheet;
+    constexpr char json[] = R"({"styles":{"shared":{"backgroundColor":"$color.bg.surface"}}})";
+    CHECK(sheet.loadFromString(json, sizeof(json) - 1));
+    StyleManager::get().setStyleSheet(&sheet);
+
+    Panel red;
+    Panel blue;
+    Button first;
+    Button second;
+    red.setStyleTokenOverride("color.bg.surface", {1, 0, 0, 1});
+    blue.setStyleTokenOverride("color.bg.surface", {0, 0, 1, 1});
+    red.addChildExternal(&first);
+    blue.addChildExternal(&second);
+    CHECK(resolveStyle("shared", &first).backgroundColor.x == 1.0f);
+    CHECK(resolveStyle("shared", &second).backgroundColor.z == 1.0f);
+    StyleManager::get().invalidateResolveCache();
+    CHECK(resolveStyle("shared", &second).backgroundColor.z == 1.0f);
+    CHECK(resolveStyle("shared", &first).backgroundColor.x == 1.0f);
+    StyleManager::get().setStyleSheet(nullptr);
+}
+
+TEST_CASE(theme_fragment_merges_only_its_authored_styles) {
+    resetG11State();
+    StyleSheet buttons;
+    StyleSheet other;
+    auto red = StyleBuilder::makeButton();
+    red.backgroundColor = {1, 0, 0, 1};
+    buttons.setStyle("button_default", red);
+    other.setStyle("auxiliary", StyleBuilder::makePanel());
+    for (bool reverse : {false, true}) {
+        Theme theme;
+        theme.addSheetFragment(reverse ? "a" : "b", buttons);
+        theme.addSheetFragment(reverse ? "b" : "a", other);
+        const std::unique_ptr<StyleSheet> combined(theme.buildComposedSheet());
+        CHECK(combined->getStyle("button_default")->backgroundColor == red.backgroundColor);
+        CHECK(combined->containsStyle("panel_default"));
+        CHECK(combined->containsStyle("auxiliary"));
+    }
+}
+
+TEST_CASE(stateful_style_keeps_unset_states_bound_to_the_base_token) {
+    resetG11State();
+    StyleSheet sheet;
+    constexpr char json[] = R"({"styles":{"dynamic":{"backgroundColor":"$custom.base", "states": {
+        "hovered":{"backgroundColor":[0,0,1,1]}}}}})";
+    CHECK(sheet.loadFromString(json, sizeof(json) - 1));
+    Theme theme;
+    theme.setColorToken("custom.base", {0, 1, 0, 1});
+    ThemeManager::get().registerTheme("g11-dynamic-state", theme);
+    ThemeManager::get().setActiveTheme("g11-dynamic-state");
+    StyleManager::get().setStyleSheet(&sheet);
+    CHECK(resolveStyle("dynamic", nullptr, StyleState::Normal).backgroundColor.y == 1.0f);
+    CHECK(resolveStyle("dynamic", nullptr, StyleState::Hovered).backgroundColor.z == 1.0f);
+    CHECK(resolveStyle("dynamic", nullptr, StyleState::Disabled).backgroundColor.y == 1.0f);
+    ThemeManager::get().setActiveTheme("dark");
+    StyleManager::get().setStyleSheet(nullptr);
+}
+
 // ---------- Theme: token CRUD + JSON load ----------
 
 TEST_CASE(theme_color_token_set_get_roundtrip) {

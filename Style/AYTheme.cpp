@@ -235,11 +235,9 @@ bool Theme::hasSheetFragment(const std::string& fragmentName) const {
 
 StyleSheet* Theme::buildComposedSheet() const {
     // Caller owns the returned sheet. Merge order: each fragment's
-    // entries overwrite prior ones on style-id clash. Default presets
-    // (button_default etc.) come FIRST so fragments can override.
+    // Author entries overwrite prior entries on style-id clash. Lookup
+    // supplies built-in presets without copying them from each fragment.
     StyleSheet* out = new StyleSheet();
-    // Pre-seed with the default preset so callers don't have to.
-    // StyleSheet's ctor already does this; nothing extra to do here.
     std::unordered_set<const Theme*> visited;
     std::function<void(const Theme*)> append = [&](const Theme* theme) {
         if (theme == nullptr || !visited.insert(theme).second) return;

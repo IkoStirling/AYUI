@@ -50,6 +50,8 @@ inline StyleState interactionStyleState(bool enabled, bool hovered,
 
 struct StatefulColorStyle {
     bool enabled = false;
+    // Programmatically authored state sets define all slots by default.
+    uint8_t authoredStates = 0x0f;
     math::FVector4 normal;
     math::FVector4 hovered;
     math::FVector4 pressed;
@@ -123,9 +125,7 @@ public:
 
     // Get style by ID
     const WidgetStyle* getStyle(const std::string& styleId) const;
-    bool containsStyle(const std::string& styleId) const {
-        return !styleId.empty() && _styles.find(styleId) != _styles.end();
-    }
+    bool containsStyle(const std::string& styleId) const;
 
     // Add or update style
     void setStyle(const std::string& styleId, const WidgetStyle& style);
@@ -133,10 +133,7 @@ public:
     // Merge styles (for inheritance)
     WidgetStyle getComputedStyle(const std::string& styleId) const;
 
-    // G11 — iterate every style entry. Used by Theme::buildComposedSheet
-    // to merge multiple fragments. Returns a vector of (id, WidgetStyle)
-    // pairs in insertion order. Exposed only for Theme composition; day-
-    // to-day callers should keep using getStyle(id).
+    // Iterate authored entries for theme composition and serialization.
     const std::unordered_map<std::string, WidgetStyle>& getAllStylesForCompose() const {
         return _styles;
     }

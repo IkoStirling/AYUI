@@ -140,9 +140,10 @@ bool parseWidgetStyle(const json& j, WidgetStyle& out) {
     out.backgroundStates.hovered = out.backgroundColor;
     out.backgroundStates.pressed = out.backgroundColor;
     out.backgroundStates.disabled = out.backgroundColor;
+    out.backgroundStates.authoredStates = 0;
 
     auto parseStateColor = [&](const json& container, const char* name,
-                               math::FVector4& slot) {
+                               StyleState state, math::FVector4& slot) {
         if (!container.contains(name)) return;
         const json& entry = container[name];
         if (entry.is_object()) {
@@ -154,20 +155,21 @@ bool parseWidgetStyle(const json& j, WidgetStyle& out) {
             return;
         }
         out.backgroundStates.enabled = true;
+        out.backgroundStates.authoredStates |= uint8_t{1} << static_cast<unsigned>(state);
     };
     if (j.contains("stateColors") && j["stateColors"].is_object()) {
         const json& states = j["stateColors"];
-        parseStateColor(states, "normal", out.backgroundStates.normal);
-        parseStateColor(states, "hovered", out.backgroundStates.hovered);
-        parseStateColor(states, "pressed", out.backgroundStates.pressed);
-        parseStateColor(states, "disabled", out.backgroundStates.disabled);
+        parseStateColor(states, "normal", StyleState::Normal, out.backgroundStates.normal);
+        parseStateColor(states, "hovered", StyleState::Hovered, out.backgroundStates.hovered);
+        parseStateColor(states, "pressed", StyleState::Pressed, out.backgroundStates.pressed);
+        parseStateColor(states, "disabled", StyleState::Disabled, out.backgroundStates.disabled);
     }
     if (j.contains("states") && j["states"].is_object()) {
         const json& states = j["states"];
-        parseStateColor(states, "normal", out.backgroundStates.normal);
-        parseStateColor(states, "hovered", out.backgroundStates.hovered);
-        parseStateColor(states, "pressed", out.backgroundStates.pressed);
-        parseStateColor(states, "disabled", out.backgroundStates.disabled);
+        parseStateColor(states, "normal", StyleState::Normal, out.backgroundStates.normal);
+        parseStateColor(states, "hovered", StyleState::Hovered, out.backgroundStates.hovered);
+        parseStateColor(states, "pressed", StyleState::Pressed, out.backgroundStates.pressed);
+        parseStateColor(states, "disabled", StyleState::Disabled, out.backgroundStates.disabled);
     }
 
     const json* transition = nullptr;
@@ -196,18 +198,19 @@ bool parseWidgetStyle(const json& j, WidgetStyle& out) {
 
 } // namespace
 
-StyleSheet::StyleSheet() {
-    _defaultStyle = StyleBuilder::makeDefault();
-
-    // R-5: pre-register the StyleBuilder makers so layout JSON can reference
-    // them by id ("button_default", "textlabel_default", "window_default",
-    // "panel_default") without any explicit loadFromString call. Layout JSON
-    // may override individual fields via loadFromString.
-    _styles["button_default"]   = StyleBuilder::makeButton();
-    _styles["textlabel_default"] = StyleBuilder::makeTextLabel();
-    _styles["window_default"]   = StyleBuilder::makeWindow();
-    _styles["panel_default"]    = StyleBuilder::makePanel();
+namespace {
+const auto& presetStyles() {
+    static const std::unordered_map<std::string, WidgetStyle> presets{
+        {"button_default", StyleBuilder::makeButton()},
+        {"textlabel_default", StyleBuilder::makeTextLabel()},
+        {"window_default", StyleBuilder::makeWindow()},
+        {"panel_default", StyleBuilder::makePanel()}
+    };
+    return presets;
 }
+}
+
+StyleSheet::StyleSheet() : _defaultStyle(StyleBuilder::makeDefault()) {}
 
 StyleSheet::~StyleSheet() {
 }
@@ -291,7 +294,13 @@ const WidgetStyle* StyleSheet::getStyle(const std::string& styleId) const {
     if (it != _styles.end()) {
         return &it->second;
     }
+    const auto& presets = presetStyles();
+    if (const auto preset = presets.find(styleId); preset != presets.end()) return &preset->second;
     return &_defaultStyle;
+}
+
+bool StyleSheet::containsStyle(const std::string& styleId) const {
+    return !styleId.empty() && (_styles.contains(styleId) || presetStyles().contains(styleId));
 }
 
 void StyleSheet::setStyle(const std::string& styleId, const WidgetStyle& style) {
@@ -469,24 +478,10 @@ ResolvedStyle resolveStyle(const std::string& styleId, const Widget* widget) {
 
 ResolvedStyle resolveStyle(const std::string& styleId, const Widget* widget,
                            StyleState state) {
-    // AYUI-Perf-2026-08-26: memoize the result by (styleId, state,
-    // themeVersion). The pre-fix gate `widget == nullptr` was too tight:
-    // production call sites pass a real `this` and the memo never fired,
-    // so every styled widget re-ran the impl each frame. Audit B-NEW-3:
-    // the result is independent of the widget instance as long as the
-    // widget carries no per-token overrides (`setStyleTokenOverride`),
-    // because resolveStyleImpl only consults `widget` when an override
-    // lookup is needed (G11). When overrides are empty the impl falls
-    // back to the active theme + style sheet, which are captured by the
-    // StyleManager::getResolveCacheVersion().
-    //
-    // Memo key now includes `state` (audit M-R-2): the impl's
-    // backgroundStates.forState(state) branch produces different
-    // ResolvedStyle per StyleState, and the pre-fix key ignored the
-    // axis, so re-asking in Hover after a Normal memo hit would return
-    // stale Normal data.
-    const bool canMemo = state == StyleState::Normal
-        && (widget == nullptr || widget->getStyleTokenOverrides().empty());
+    bool canMemo = state == StyleState::Normal;
+    for (auto* ancestor = widget; ancestor && canMemo; ancestor = ancestor->getParent()) {
+        canMemo = ancestor->getStyleTokenOverrides().empty();
+    }
     if (canMemo) {
         StyleManager& mgr = StyleManager::get();
         const uint64_t version = mgr.getResolveCacheVersion();
@@ -521,7 +516,7 @@ ResolvedStyle resolveStyleImpl(const std::string& styleId, const Widget* widget,
     // AYUI-Perf-2026-08-26: use the cached default style instead of
     // calling StyleBuilder::makeDefault() each time (~25 field copies).
     const WidgetStyle& def = defaultStyleCached();
-    const bool bgIsDefault = !s->backgroundStates.enabled
+    const bool bgIsDefault = !s->backgroundStates.enabled && s->bgToken.empty()
                           && (s->backgroundColor.x == def.backgroundColor.x &&
                               s->backgroundColor.y == def.backgroundColor.y &&
                               s->backgroundColor.z == def.backgroundColor.z &&
@@ -535,6 +530,9 @@ ResolvedStyle resolveStyleImpl(const std::string& styleId, const Widget* widget,
     out.borderWidth = s->border.width;
     out.cornerRadius = s->border.cornerRadius;
     out.backgroundTransition = s->backgroundTransition;
+    const auto stateSlot = state <= StyleState::Disabled ? state : StyleState::Normal;
+    const bool hasStateBackground = s->backgroundStates.enabled
+        && (s->backgroundStates.authoredStates & (1u << static_cast<unsigned>(stateSlot)));
 
     // G11 — re-expand captured $token slots against the active theme,
     // applying the widget's per-token overrides. Slot capture happens
@@ -559,7 +557,7 @@ ResolvedStyle resolveStyleImpl(const std::string& styleId, const Widget* widget,
     if (!hasAnyToken) {
         // No tokens captured AND no overrides → the literal s-> values
         // are the final answer. Skip the theme lookup entirely.
-        if (s->backgroundStates.enabled)
+        if (hasStateBackground)
             out.backgroundColor = s->backgroundStates.forState(state);
         return out;
     }
@@ -579,7 +577,7 @@ ResolvedStyle resolveStyleImpl(const std::string& styleId, const Widget* widget,
     apply(s->borderColorToken, out.borderColor);
     // Typography is resolved through resolveTextColor / resolveTextFontSize
     // below, keeping ResolvedStyle's ABI layout unchanged.
-    if (s->backgroundStates.enabled)
+    if (hasStateBackground)
         out.backgroundColor = s->backgroundStates.forState(state);
     return out;
 }
