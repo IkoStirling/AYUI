@@ -50,6 +50,7 @@ public:
     bool moveSlotToIndex(Widget* widget, size_t index);
 
     void setSlotLimits(int slotIndex, const BoxSlotLimits& limits);
+    BoxSlotLimits slotLimits(int slotIndex) const;
     float slotSize(int slotIndex) const;
     void setSlotSize(int slotIndex, float size);
 

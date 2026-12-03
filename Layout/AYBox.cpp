@@ -174,6 +174,11 @@ void BoxBase::setSlotLimits(int slotIndex, const BoxSlotLimits& limits) {
     _slots[static_cast<size_t>(slotIndex)].limits = limits;
 }
 
+BoxSlotLimits BoxBase::slotLimits(int slotIndex) const {
+    if (slotIndex < 0 || slotIndex >= static_cast<int>(_slots.size())) return {};
+    return _slots[static_cast<size_t>(slotIndex)].limits;
+}
+
 float BoxBase::slotSize(int slotIndex) const {
     if (slotIndex < 0 || slotIndex >= static_cast<int>(_slots.size())) {
         return 0.0f;

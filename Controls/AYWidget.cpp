@@ -1,5 +1,6 @@
 #include "AYUI/Widget.h"
 #include <AYUI/UIManager.h>
+#include <mutex>
 #include "AYUI/CompoundFocusableWidget.h"
 #include "AYUI/Style.h"
 #include "AYUI/TextureRegistry.h"
@@ -16,6 +17,20 @@ namespace ayt::ui {
 
 namespace {
 std::atomic<uint64_t> g_nextAccessibilityId{1};
+
+struct LocalizationValues {
+    struct Entry {
+        std::unordered_map<std::string, std::wstring> fallbacks;
+        std::optional<std::wstring> inputValue;
+    };
+    std::mutex mutex;
+    std::unordered_map<const Widget*, Entry> widgets;
+};
+
+LocalizationValues& localizationValues() {
+    static LocalizationValues values;
+    return values;
+}
 
 struct WidgetRetainedState {
     std::vector<math::FRectangle> damageRegions;
@@ -223,6 +238,7 @@ Widget::Widget()
     , _parent(nullptr)
     , _visible(true)
 {
+    (void)localizationValues();
     renewAccessibilityId();
 }
 
@@ -231,6 +247,11 @@ void Widget::renewAccessibilityId() {
 }
 
 Widget::~Widget() {
+    auto& localization = localizationValues();
+    {
+        const std::lock_guard lock(localization.mutex);
+        localization.widgets.erase(this);
+    }
     if (auto retained = g_widgetRetainedStates.find(this);
         retained != g_widgetRetainedStates.end()) {
         releaseWidgetLayer(retained->second);
@@ -257,6 +278,35 @@ Widget::~Widget() {
         }
     }
     _children.clear();
+}
+
+void Widget::setLocalizationFallback(const std::string& property, std::wstring fallback) {
+    auto& state = localizationValues();
+    const std::lock_guard lock(state.mutex);
+    state.widgets[this].fallbacks.insert_or_assign(property, std::move(fallback));
+}
+
+std::optional<std::wstring> Widget::getLocalizationFallback(const std::string& property) const {
+    auto& state = localizationValues();
+    const std::lock_guard lock(state.mutex);
+    const auto entry = state.widgets.find(this);
+    if (entry == state.widgets.end()) return std::nullopt;
+    const auto value = entry->second.fallbacks.find(property);
+    if (value == entry->second.fallbacks.end()) return std::nullopt;
+    return value->second;
+}
+
+void Widget::rememberLocalizedInputValue(const std::wstring& value) {
+    auto& state = localizationValues();
+    const std::lock_guard lock(state.mutex);
+    state.widgets[this].inputValue = value;
+}
+
+bool Widget::matchesLastLocalizedInputValue(const std::wstring& value) const {
+    auto& state = localizationValues();
+    const std::lock_guard lock(state.mutex);
+    const auto entry = state.widgets.find(this);
+    return entry == state.widgets.end() || !entry->second.inputValue || *entry->second.inputValue == value;
 }
 
 void Widget::addChild(Widget* child) {

@@ -81,7 +81,9 @@ public:
     // it to disk; saveLayoutToString does the same into an out-param. Both
     // round-trip cleanly through loadFromFile / loadFromString because the
     // wire format is the same as what loadFromString already accepts. The
-    // `root` is non-owning — caller retains its lifetime. Returns false on
+    // most recently loaded document root retains its declared animation library;
+    // saving another Widget tree with the same loader yields that tree alone.
+    // `root` is non-owning. The caller retains its lifetime. Returns false on
     // nullptr root or filesystem failure (the file write reports via stderr
     // for parity with loadFromString's parse-error path).
     bool saveLayout(const std::string& filepath, Widget* root, bool pretty = true);
@@ -134,6 +136,7 @@ public:
 private:
     Widget* buildWidgetTree(JsonHandle j);
     DockCard* buildDockCardFromJson(JsonHandle cj);
+    void populateDockCard(DockCard& card, JsonHandle json);
     std::wstring resolveLocalizedString(JsonHandle j,
                                         std::string_view valueProperty,
                                         std::string_view keyProperty) const;

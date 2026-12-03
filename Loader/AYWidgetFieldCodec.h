@@ -1,7 +1,9 @@
 #pragma once
 
 #include "AYUI/ColorPicker.h"
+#include "AYUI/Box.h"
 #include "AYUI/ScrollBar.h"
+#include "AYUI/SplitterHandle.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cstddef>
@@ -10,6 +12,39 @@
 #include <vector>
 
 namespace ayt::ui::widgetFields {
+
+inline void addHBoxChild(HBox& box, Widget& child, const nlohmann::json& childJson) {
+    if (auto* splitter = dynamic_cast<SplitterHandle*>(&child)) {
+        splitter->setOrientation(SplitterHandle::Orientation::Horizontal);
+        box.addWidget(splitter, SplitterHandle::kDefaultWidth);
+        return;
+    }
+    float width = 0.0f;
+    if (const auto size = childJson.find("size"); size != childJson.end() && size->is_object()) {
+        width = size->value("w", 0.0f);
+    }
+    BoxSlotLimits limits;
+    if (const auto slot = childJson.find("slot"); slot != childJson.end() && slot->is_object()) {
+        width = slot->value("width", width);
+        limits.minWidth = slot->value("minWidth", 0.0f);
+        limits.maxWidth = slot->value("maxWidth", 0.0f);
+        limits.minWidthPercent = slot->value("minWidthPercent", 0.0f);
+        limits.maxWidthPercent = slot->value("maxWidthPercent", 0.0f);
+    }
+    box.addWidget(&child, width, limits);
+}
+
+inline void writeHBoxSlot(const HBox& box, Widget* child, nlohmann::json& childJson) {
+    const int slot = box.slotIndexOf(child);
+    if (slot < 0 || box.isSplitterSlot(slot)) return;
+    auto& out = childJson["slot"];
+    out["width"] = box.slotSize(slot);
+    const auto limits = box.slotLimits(slot);
+    if (limits.minWidth != 0.0f) out["minWidth"] = limits.minWidth;
+    if (limits.maxWidth != 0.0f) out["maxWidth"] = limits.maxWidth;
+    if (limits.minWidthPercent != 0.0f) out["minWidthPercent"] = limits.minWidthPercent;
+    if (limits.maxWidthPercent != 0.0f) out["maxWidthPercent"] = limits.maxWidthPercent;
+}
 
 inline void readAccessibilityRole(const nlohmann::json& value, Widget& widget) {
     const auto roleName = value.find("accessibilityRole");

@@ -441,6 +441,7 @@ List 语义。
   几何查询与滚动在控件所属的 UI 线程执行。
 - loader 和 serializer 必须进行真实 UTF-8 ↔ wide conversion，禁止用 iterator 逐字节窄化/拓宽。
 - `I18n` 表格式为 `{ key: { language: translation } }`；缺少当前语言时回退到 `en`，再缺失时返回 key/default。
+- 布局保留本地化字段原有的备用文案。重新翻译可更新初始文本，已改变的 TextInput/TextArea 内容会保留。
 - `ui.` 前缀由 `isI18nKey` 识别，loader 只有在设置了 I18n 时才解析。
 - RichText paragraph layout 以 Unicode grapheme、bidi level 和 run 样式为边界，输出 line/fragment/
   caret 几何；实际 glyph shaping 和 rasterization 仍委托 `IRenderBackend::shapeText/drawText`，避免
@@ -508,6 +509,7 @@ Serializer 服务于测试、编辑器导出和 Dock 布局持久化。其保证
   layout-managed flags、style override、accessibility 及 controller/event 元数据可往返。
 - 核心叶控件、列表/树、Box、Panel、Window、Spinner 的视觉和行为字段有类型覆盖。
 - UTF-8 文本必须无损往返。
+- HBox 子项写入作者指定的槽宽和限制，填充槽以宽度零保存。运行时加载与 WidgetSerializer 克隆共享读取规则。
 - GridPanel 使用 row/column definitions、padding、spacing 和 `cells[]`，每个 cell 显式保存
   row/column/span/alignment/content；通用 `children` 只作为旧格式读取兼容，不与 cells 重复导出。
 - ScrollView、Menu/MenuItem/MenuBar、StatusBar、TabControl/TabStrip、Modal/ModalDialog、

@@ -1272,7 +1272,8 @@ Widget* WidgetSerializer::deserialize(const std::string& jsonStr) {
             for (const auto& childJson : j["children"]) {
                 Widget* child = deserialize(childJson.dump());
                 if (child) {
-                    widget->addChild(child);
+                    if (auto* box = dynamic_cast<HBox*>(widget)) widgetFields::addHBoxChild(*box, *child, childJson);
+                    else widget->addChild(child);
                 }
             }
         }
@@ -1891,6 +1892,8 @@ void WidgetSerializer::serializeWidgetToJson(Widget* widget, JsonHandle h) {
     else if (HBox* hbox = dynamic_cast<HBox*>(widget)) {
         j["type"] = "HBox";
         j["spacing"] = hbox->getSpacing();
+        const auto& padding = hbox->getPadding();
+        j["padding"] = {{"left", padding.x}, {"top", padding.y}, {"right", padding.z}, {"bottom", padding.w}};
         switch (hbox->getGravity()) {
         case BoxBase::Gravity::TopCenter: j["gravity"] = "TopCenter"; break;
         case BoxBase::Gravity::TopRight: j["gravity"] = "TopRight"; break;
@@ -2090,6 +2093,13 @@ void WidgetSerializer::serializeWidgetToJson(Widget* widget, JsonHandle h) {
         j["type"] = "Widget";
     }
 
+    for (const char* property : localizedProperties) {
+        if (widget->getLocalizationKey(property).empty()) continue;
+        if (const auto fallback = widget->getLocalizationFallback(property)) {
+            j[property] = toUtf8(*fallback);
+        }
+    }
+
     // Children
     // D2 — dock widgets opt out of the auto children[] walk because
     // they hand-serialize their child cards themselves. DockCard's
@@ -2104,12 +2114,22 @@ void WidgetSerializer::serializeWidgetToJson(Widget* widget, JsonHandle h) {
     if (hasStructuredChildPayload(widget)) {
         return;
     }
-    const auto& children = widget->getChildren();
+    const auto* hbox = dynamic_cast<const HBox*>(widget);
+    auto children = widget->getChildren();
+    if (hbox != nullptr) {
+        std::stable_sort(children.begin(), children.end(), [&](Widget* lhs, Widget* rhs) {
+            const int l = hbox->slotIndexOf(lhs);
+            const int r = hbox->slotIndexOf(rhs);
+            if (l < 0) return false;
+            return r < 0 || l < r;
+        });
+    }
     if (!children.empty()) {
         j["children"] = json::array();
         for (Widget* child : children) {
             json childJson;
             serializeWidgetToJson(child, JsonHandle(&childJson));
+            if (hbox != nullptr) widgetFields::writeHBoxSlot(*hbox, child, childJson);
             j["children"].push_back(childJson);
         }
     }

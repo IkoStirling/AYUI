@@ -33,6 +33,7 @@
 #include "AYUI/TreeView.h"
 #include "AYUI/Window.h"
 #include "AYUI/Box.h"
+#include "AYUI/DockCard.h"
 #include "AYUI/Widget.h"
 #include "AYUI/WidgetSerializer.h"
 #include <nlohmann/json.hpp>
@@ -1016,6 +1017,127 @@ TEST_CASE(test_layout_loader_grid_ignores_subtrees_beyond_capacity) {
     CHECK(loader.findWidgetById("extra") == nullptr);
     CHECK(loader.findWidgetById("extraChild") == nullptr);
     destroyWidgetTree(root);
+}
+
+TEST_CASE(test_layout_loader_retranslation_uses_literal_and_preserves_edits) {
+    UILayoutLoader loader;
+    loader.setTextResolver([](std::string_view, std::wstring_view) { return std::wstring(L"First locale"); });
+    Widget* root = loader.loadFromString(R"({"type":"Panel","children":[
+        {"type":"Button","id":"button","text":"Author caption","textKey":"ui.caption"},
+        {"type":"TextInput","id":"input","text":"Initial name","textKey":"ui.name"},
+        {"type":"TextArea","id":"area","text":"Initial notes","textKey":"ui.notes"},
+        {"type":"TextInput","id":"pristine","text":"Initial pristine","textKey":"ui.name"}]})");
+    CHECK_NOT_NULL(root);
+    if (root == nullptr) return;
+    auto* button = dynamic_cast<Button*>(loader.findWidgetById("button"));
+    auto* input = dynamic_cast<TextInput*>(loader.findWidgetById("input"));
+    auto* area = dynamic_cast<TextArea*>(loader.findWidgetById("area"));
+    auto* pristine = dynamic_cast<TextInput*>(loader.findWidgetById("pristine"));
+    CHECK(button && input && area && pristine);
+    if (button && input && area && pristine) {
+        CHECK(button->getText() == L"First locale");
+        input->setFocus(true);
+        input->selectAll();
+        input->onTextInputText(L"Player typed");
+        area->selectAll();
+        CHECK(area->insertText(L"Edited notes"));
+        loader.setTextResolver([](std::string_view key, std::wstring_view fallback) {
+            return key == "ui.caption" ? std::wstring(fallback) : std::wstring(L"Second locale");
+        });
+        loader.retranslate(root);
+        CHECK(button->getText() == L"Author caption");
+        CHECK(input->getText() == L"Player typed");
+        CHECK(area->getText() == L"Edited notes");
+        CHECK(pristine->getText() == L"Second locale");
+        CHECK(nlohmann::json::parse(WidgetSerializer::serialize(button))["text"] == "Author caption");
+    }
+    destroyWidgetTree(root);
+}
+
+TEST_CASE(test_layout_loader_saves_animations_only_for_the_loaded_document) {
+    UIAnimationLibrary library;
+    const int clip = library.addClip("Motion");
+    const int track = library.addTrack(clip, "target", UIAnimationProperty::Opacity);
+    library.upsertKeyframe(clip, track, {});
+    nlohmann::json document = {{"format", "AYUILayout"}, {"version", 2},
+        {"root", {{"type", "Button"}, {"id", "target"}}},
+        {"animations", nlohmann::json::parse(library.serialize(false))}};
+    UILayoutLoader loader;
+    Widget* root = loader.loadFromString(document.dump());
+    CHECK_NOT_NULL(root);
+    if (root == nullptr) return;
+    CHECK(loader.getAnimationLibrary().size() == 1u);
+    CHECK(loader.loadFromString("{") == nullptr);
+    Button unrelated;
+    unrelated.setId("target");
+    std::string other;
+    CHECK(loader.saveLayoutToString(&unrelated, other, false));
+    CHECK(!nlohmann::json::parse(other).contains("animations"));
+    std::string saved;
+    CHECK(loader.saveLayoutToString(root, saved, false));
+    Widget* roundtrip = loader.loadFromString(saved);
+    CHECK_NOT_NULL(roundtrip);
+    CHECK(loader.getAnimationLibrary().findClip("Motion") != nullptr);
+    destroyWidgetTree(root);
+    destroyWidgetTree(roundtrip);
+}
+
+TEST_CASE(test_standalone_dockcard_resolves_body_as_runtime_content) {
+    UILayoutLoader loader;
+    int clicks = 0;
+    loader.bindEvent("body", "onClick", [&] { ++clicks; });
+    loader.setTextResolver([](std::string_view, std::wstring_view) { return std::wstring(L"Localized body"); });
+    Widget* root = loader.loadFromString(R"({"type":"DockCard","id":"card","title":"Palette",
+        "content":{"type":"Button","id":"body","text":"Fallback","textKey":"ui.body","onClick":"handler"}})");
+    auto* card = dynamic_cast<DockCard*>(root);
+    CHECK(card != nullptr && card->getId() == "card");
+    if (card) {
+        auto* body = dynamic_cast<Button*>(card->getContent());
+        CHECK(body != nullptr && loader.findWidgetById("body") == body);
+        if (body) {
+            CHECK(body->getText() == L"Localized body");
+            body->setSize(FVector2(80, 40));
+            const auto b = body->getWorldBounds();
+            const UIMouseEvent event((b.getMin() + b.getMax()) * 0.5f, 0);
+            body->onMouseButtonDown(event);
+            body->onMouseButtonUp(event);
+            CHECK(clicks == 1);
+        }
+        CHECK(nlohmann::json::parse(WidgetSerializer::serialize(card))["id"] == "card");
+    }
+    destroyWidgetTree(root);
+}
+
+TEST_CASE(test_hbox_wire_preserves_fill_and_constraints_for_runtime_and_clone) {
+    UILayoutLoader loader;
+    Widget* initial = loader.loadFromString(R"({"type":"HBox","size":{"w":300,"h":100},"spacing":0,
+      "children":[{"type":"Button","id":"fixed","slot":{"width":80,"minWidth":70}},
+        {"type":"SplitterHandle"},{"type":"Button","id":"fill","slot":{"width":0}}]})");
+    CHECK_NOT_NULL(initial);
+    if (!initial) return;
+    initial->performLayout();
+    const auto wire = WidgetSerializer::serialize(initial);
+    auto* runtime = loader.loadFromString(wire);
+    auto* clone = WidgetSerializer::deserialize(wire);
+    for (auto* copy : {runtime, clone}) {
+        auto* box = dynamic_cast<HBox*>(copy);
+        CHECK_NOT_NULL(box);
+        if (!box) continue;
+        auto* fixed = box->getChildren().front();
+        auto* fill = box->getChildren().back();
+        CHECK(box->slotIndexOf(fixed) == 0);
+        CHECK(box->slotLimits(0).minWidth == 70.0f);
+        CHECK(box->isSplitterSlot(1));
+        CHECK(box->slotSize(box->slotIndexOf(fill)) == 0.0f);
+        box->performLayout();
+        const float oldWidth = fill->getWidth();
+        box->setSize(FVector2(420, 100));
+        box->performLayout();
+        CHECK_FLOAT_EQ(fill->getWidth(), oldWidth + 120.0f, 0.001f);
+    }
+    destroyWidgetTree(initial);
+    destroyWidgetTree(runtime);
+    destroyWidgetTree(clone);
 }
 
 // L4 — Loader parity: VBox.setGravity. BoxBase::setGravity has existed

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -537,6 +538,11 @@ public:
         const auto found = _localizationKeys.find(property);
         return found != _localizationKeys.end() ? found->second : empty;
     }
+    /// Stores the literal value separately from the resolved translation.
+    void setLocalizationFallback(const std::string& property, std::wstring fallback);
+    std::optional<std::wstring> getLocalizationFallback(const std::string& property) const;
+    void rememberLocalizedInputValue(const std::wstring& value);
+    bool matchesLastLocalizedInputValue(const std::wstring& value) const;
     void setLocalizationKeys(const std::string& property,
                              std::vector<std::string> keys) {
         if (keys.empty()) _localizationKeyLists.erase(property);

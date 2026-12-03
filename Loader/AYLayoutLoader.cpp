@@ -59,6 +59,7 @@ using nlohmann::json;
 #include <cstring>
 #include <filesystem>
 #include <locale>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -80,6 +81,18 @@ using nlohmann::json;
 namespace {
 
 std::atomic<std::uint64_t> gLoaderHeapValidationCount{0};
+
+// The loader is embedded in UIManager and distributed by value. Associate the
+// animation envelope with its loaded root without changing either object size.
+struct AnimationDocumentRoots {
+    std::mutex mutex;
+    std::unordered_map<const ayt::ui::UILayoutLoader*, std::uint64_t> ids;
+};
+
+AnimationDocumentRoots& animationDocumentRoots() {
+    static AnimationDocumentRoots roots;
+    return roots;
+}
 
 std::uint64_t loaderHeapValidationCount() noexcept
 {
@@ -158,28 +171,6 @@ bool readColor4(const json& value, math::FVector4& out)
         value[0].get<float>(), value[1].get<float>(),
         value[2].get<float>(), value[3].get<float>());
     return true;
-}
-
-BoxSlotLimits parseHBoxSlotLimits(const json& childJson, float& outWidth)
-{
-    BoxSlotLimits limits;
-    outWidth = 0.0f;
-    if (childJson.contains("size") && childJson["size"].is_object()) {
-        outWidth = childJson["size"].value("w", 0.0f);
-    }
-    if (!childJson.contains("slot") || !childJson["slot"].is_object()) {
-        return limits;
-    }
-
-    const json& slot = childJson["slot"];
-    if (slot.contains("width")) {
-        outWidth = slot["width"].get<float>();
-    }
-    limits.minWidth = slot.value("minWidth", 0.0f);
-    limits.maxWidth = slot.value("maxWidth", 0.0f);
-    limits.minWidthPercent = slot.value("minWidthPercent", 0.0f);
-    limits.maxWidthPercent = slot.value("maxWidthPercent", 0.0f);
-    return limits;
 }
 
 // L4 — parseBoxGravity. JSON shape: "TopLeft" / "TopCenter" / "TopRight" /
@@ -265,9 +256,13 @@ UILayoutLoader::UILayoutLoader()
     , _i18n(&I18n::get())
     , _watcher(std::make_unique<ayt::io::FileWatcher>())
 {
+    (void)animationDocumentRoots();
 }
 
 UILayoutLoader::~UILayoutLoader() {
+    auto& roots = animationDocumentRoots();
+    const std::lock_guard lock(roots.mutex);
+    roots.ids.erase(this);
 }
 
 void UILayoutLoader::retranslate(Widget* root) const
@@ -277,7 +272,8 @@ void UILayoutLoader::retranslate(Widget* root) const
     const auto resolve = [this, root](const char* property,
                                       const std::wstring& fallback) {
         const std::string& key = root->getLocalizationKey(property);
-        return key.empty() ? fallback : _textResolver(key, fallback);
+        const auto authored = root->getLocalizationFallback(property);
+        return key.empty() ? fallback : _textResolver(key, authored ? *authored : fallback);
     };
 
     if (!root->getLocalizationKey("accessibilityLabel").empty()) {
@@ -303,9 +299,15 @@ void UILayoutLoader::retranslate(Widget* root) const
         } else if (auto* value = dynamic_cast<RadioButton*>(root)) {
             value->setText(resolve("text", value->getText()));
         } else if (auto* value = dynamic_cast<TextInput*>(root)) {
-            value->setText(resolve("text", value->getText()));
+            if (value->matchesLastLocalizedInputValue(value->getText())) {
+                value->setText(resolve("text", value->getText()));
+                value->rememberLocalizedInputValue(value->getText());
+            }
         } else if (auto* value = dynamic_cast<TextArea*>(root)) {
-            value->setText(resolve("text", value->getText()));
+            if (value->matchesLastLocalizedInputValue(value->getText())) {
+                value->setText(resolve("text", value->getText()));
+                value->rememberLocalizedInputValue(value->getText());
+            }
         } else if (auto* value = dynamic_cast<Tooltip*>(root)) {
             value->setText(resolve("text", value->getText()));
         } else if (auto* value = dynamic_cast<MenuItem*>(root)) {
@@ -453,39 +455,44 @@ DockCard* UILayoutLoader::buildDockCardFromJson(JsonHandle h) {
     const json& cj = jsonRefConst(h);
     if (!cj.is_object()) return nullptr;
     auto card = std::make_unique<DockCard>();
-    std::string id;
+    populateDockCard(*card, h);
+    if (!card->getId().empty()) _widgetsById[card->getId()] = card.get();
+    return card.release();
+}
+
+void UILayoutLoader::populateDockCard(DockCard& card, JsonHandle h) {
+    const json& cj = jsonRefConst(h);
     if (cj.contains("id")) {
-        id = cj["id"].get<std::string>();
-        card->setId(id);
+        const auto& id = cj["id"].get_ref<const std::string&>();
+        card.setId(id);
+        card.Widget::setId(id);
     }
     if (cj.contains("title") || cj.contains("titleKey")) {
-        card->setTitle(resolveLocalizedString(h, "title", "titleKey"));
+        card.setTitle(resolveLocalizedString(h, "title", "titleKey"));
         if (cj.contains("titleKey") && cj["titleKey"].is_string()) {
-            card->setLocalizationKey(
+            card.setLocalizationKey(
                 "title", cj["titleKey"].get<std::string>());
+            if (!card.getLocalizationKey("title").empty()) {
+                card.setLocalizationFallback("title", utf8ToWide(cj.value("title", std::string{})));
+            }
         }
     }
     if (cj.contains("icon")) {
-        card->setIcon(cj["icon"].get<std::string>());
+        card.setIcon(cj["icon"].get<std::string>());
     }
-    if (cj.contains("closable"))  card->setClosable(cj["closable"].get<bool>());
-    if (cj.contains("floatable")) card->setFloatable(cj["floatable"].get<bool>());
-    if (cj.contains("collapsed")) card->setCollapsed(cj["collapsed"].get<bool>());
+    if (cj.contains("closable"))  card.setClosable(cj["closable"].get<bool>());
+    if (cj.contains("floatable")) card.setFloatable(cj["floatable"].get<bool>());
+    if (cj.contains("collapsed")) card.setCollapsed(cj["collapsed"].get<bool>());
     if (cj.contains("headerHeight")) {
-        card->setHeaderHeight(cj["headerHeight"].get<float>());
+        card.setHeaderHeight(cj["headerHeight"].get<float>());
     }
     Widget* content = nullptr;
     if (cj.contains("content") && cj["content"].is_object()) {
         content = buildWidgetTree(JsonHandle(const_cast<json*>(&cj["content"])));
     }
     if (content != nullptr) {
-        card->setContent(content);
+        card.setContent(content);
     }
-    DockCard* raw = card.release();
-    if (!id.empty()) {
-        _widgetsById[id] = raw;
-    }
-    return raw;
 }
 
 Widget* UILayoutLoader::loadFromFile(const std::string& filepath) {
@@ -652,6 +659,12 @@ Widget* UILayoutLoader::loadFromString(const std::string& jsonStr) {
         // (Note: buildWidgetTree used _widgetsById after the swap, so
         // the new index IS what _widgetsById holds now.)
         (void)oldIndex;
+        {
+            auto& roots = animationDocumentRoots();
+            const std::lock_guard lock(roots.mutex);
+            if (decodedAnimations.empty()) roots.ids.erase(this);
+            else roots.ids.insert_or_assign(this, root->getAccessibilityId());
+        }
         _animationLibrary = std::move(decodedAnimations);
         _lastLoadStats.succeeded = true;
         return root;
@@ -762,7 +775,19 @@ bool UILayoutLoader::saveLayoutToString(Widget* root, std::string& outJson, bool
         outJson.clear();
         return false;
     }
-    outJson = WidgetSerializer::serialize(root, pretty);
+    bool hasDocumentAnimations = false;
+    if (!_animationLibrary.empty()) {
+        auto& roots = animationDocumentRoots();
+        const std::lock_guard lock(roots.mutex);
+        const auto bound = roots.ids.find(this);
+        hasDocumentAnimations = bound != roots.ids.end() && bound->second == root->getAccessibilityId();
+    }
+    outJson = WidgetSerializer::serialize(root, pretty && !hasDocumentAnimations);
+    if (!outJson.empty() && hasDocumentAnimations) {
+        const json document = {{"format", "AYUILayout"}, {"version", 2},
+            {"root", json::parse(outJson)}, {"animations", json::parse(_animationLibrary.serialize(false))}};
+        outJson = pretty ? document.dump(4) : document.dump();
+    }
     return !outJson.empty();
 }
 
@@ -1018,10 +1043,16 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
         if (j.contains(keyProperty) && j[keyProperty].is_string()) {
             widget->setLocalizationKey(
                 property, j[keyProperty].get<std::string>());
+            if (!widget->getLocalizationKey(property).empty()) {
+                const auto value = j.find(property);
+                widget->setLocalizationFallback(property,
+                    value != j.end() && value->is_string() ? utf8ToWide(value->get_ref<const std::string&>()) : std::wstring{});
+            }
         }
     };
     preserveKey("text");
     preserveKey("title");
+    preserveKey("placeholder");
     preserveKey("acceptText");
     preserveKey("rejectText");
     preserveKey("accessibilityLabel");
@@ -2067,13 +2098,7 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
             for (const auto& childJson : j["children"]) {
                 Widget* child = buildWidgetTree(JsonHandle(const_cast<json*>(&childJson)));
                 if (!child) continue;
-                if (child->isSplitterHandle()) {
-                    hbox->addWidget(child, SplitterHandle::kDefaultWidth);
-                } else {
-                    float slotWidth = 0.0f;
-                    const BoxSlotLimits limits = parseHBoxSlotLimits(childJson, slotWidth);
-                    hbox->addWidget(child, slotWidth, limits);
-                }
+                widgetFields::addHBoxChild(*hbox, *child, childJson);
                 LOADER_HEAP_CHECK_ATTACH(parentId, child->getId().empty() ? "child" : child->getId().c_str());
             }
             hbox->rebindSplitters();
@@ -2231,22 +2256,14 @@ Widget* UILayoutLoader::buildWidgetTree(JsonHandle h) {
     // when an editor wraps a single floating window in a small file).
     // Apply the same field set so the round-trip is symmetric.
     if (DockCard* card = dynamic_cast<DockCard*>(widget)) {
-        if (j.contains("title") || j.contains("titleKey")) {
-            card->setTitle(resolveLocalizedString(
-                h, "title", "titleKey"));
-        }
-        if (j.contains("icon")) {
-            card->setIcon(j["icon"].get<std::string>());
-        }
-        if (j.contains("closable"))  card->setClosable(j["closable"].get<bool>());
-        if (j.contains("floatable")) card->setFloatable(j["floatable"].get<bool>());
-        if (j.contains("collapsed")) card->setCollapsed(j["collapsed"].get<bool>());
-        if (j.contains("headerHeight")) card->setHeaderHeight(j["headerHeight"].get<float>());
-        if (j.contains("content") && j["content"].is_object()) {
-            Widget* content = WidgetSerializer::deserialize(j["content"].dump());
-            if (content != nullptr) {
-                card->setContent(content);
-            }
+        populateDockCard(*card, h);
+    }
+
+    if (!widget->getLocalizationKey("text").empty()) {
+        if (const auto* input = dynamic_cast<const TextInput*>(widget)) {
+            widget->rememberLocalizedInputValue(input->getText());
+        } else if (const auto* area = dynamic_cast<const TextArea*>(widget)) {
+            widget->rememberLocalizedInputValue(area->getText());
         }
     }
 
