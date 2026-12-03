@@ -196,6 +196,7 @@ protected:
     bool replaceRange(size_t a, size_t b, const std::wstring& replacement);
     void clampCaret();
     void resetSelectionToCaret();
+    size_t textIndexAt(float worldX) const;
 
     // PR-A3: shift+arrow helper. Moves caret to `newCaret` while keeping
     // the existing anchor side of the selection stable. Used by

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <cwctype>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -21,23 +22,49 @@ namespace {
 
 constexpr int kTextFontSize = ayt::ui::kDefaultTextFontSize;
 
-size_t columnFromLocalX(const std::wstring& text,
-                        const std::wstring& display,
-                        float localX,
-                        int fontSize) {
-    if (localX <= 0.0f || text.empty()) return 0;
-    const UnicodeTextAnalysis analysis = analyzeUnicodeText(text);
-    size_t previous = 0;
-    float previousX = 0.0f;
-    for (const UnicodeTextCluster& cluster : analysis.clusters) {
-        const size_t boundary = cluster.textStart + cluster.textLength;
-        const float boundaryX = measurePrefixWidth(
-            display, boundary, nullptr, fontSize);
-        if (localX < (previousX + boundaryX) * 0.5f) return previous;
-        previous = boundary;
-        previousX = boundaryX;
+float edgeX(const IRenderBackend::ShapedTextCluster& cluster, size_t offset) {
+    const float width = cluster.xEnd - cluster.xStart;
+    const float fraction = cluster.sourceLength == 0 ? 0.0f
+        : static_cast<float>(offset - cluster.sourceStart) / static_cast<float>(cluster.sourceLength);
+    return cluster.bidiLevel & 1u ? cluster.xEnd - width * fraction : cluster.xStart + width * fraction;
+}
+
+float caretOffset(const IRenderBackend::ShapedText& shaped, size_t offset) {
+    float fallback = 0.0f;
+    for (const auto& cluster : shaped.clusters) {
+        if (offset < cluster.sourceStart) continue;
+        const size_t end = cluster.sourceStart + cluster.sourceLength;
+        if (offset < end) return edgeX(cluster, offset);
+        if (offset == end) fallback = edgeX(cluster, offset);
     }
-    return text.size();
+    return fallback;
+}
+
+float textOriginX(const math::FRectangle& bounds, float width, TextInput::HAlign alignment) {
+    const float slack = std::max(0.0f, bounds.maxX - bounds.minX - 2 * TextInput::kPaddingX - width);
+    const float placement = alignment == TextInput::HAlign::Right ? slack
+        : (alignment == TextInput::HAlign::Center ? slack * 0.5f : 0.0f);
+    return bounds.minX + TextInput::kPaddingX + placement;
+}
+
+IRenderBackend::ShapedText shapeFieldText(const std::wstring& display, int fontSize, IRenderBackend* backend) {
+    if (backend != nullptr) {
+        auto shaped = backend->shapeText(display, fontSize, {});
+        if (shaped.metrics.width > 0.0f && !shaped.clusters.empty()) return shaped;
+    }
+    IRenderBackend::ShapedText result;
+    const auto analysis = analyzeUnicodeText(display);
+    result.rightToLeft = analysis.baseRightToLeft;
+    float x = 0.0f;
+    for (const size_t index : reorderUnicodeClusters(analysis, 0, analysis.clusters.size())) {
+        const auto& cluster = analysis.clusters[index];
+        const auto piece = display.substr(cluster.textStart, cluster.textLength);
+        const float right = x + measurePrefixWidth(piece, piece.size(), backend, fontSize);
+        result.clusters.push_back({cluster.textStart, cluster.textLength, x, right, cluster.bidiLevel});
+        x = right;
+    }
+    result.metrics.width = x;
+    return result;
 }
 
 } // namespace
@@ -48,6 +75,30 @@ size_t columnFromLocalX(const std::wstring& text,
 
 TextInput::TextInput() {
     setSize(math::FVector2(kDefaultWidth, kDefaultHeight));
+}
+
+size_t TextInput::textIndexAt(float worldX) const {
+    const auto* ui = UIManager::tryGet();
+    auto* backend = ui != nullptr ? ui->backend() : nullptr;
+    const int size = resolveTextFontSize(getStyleId(), kTextFontSize);
+    const std::wstring display = _passwordMode ? std::wstring(_text.size(), L'*') : _text;
+    const auto shaped = shapeFieldText(display, size, backend);
+    const float x = worldX - textOriginX(getWorldBounds(), shaped.metrics.width, _hAlign);
+    const auto analysis = analyzeUnicodeText(_text);
+    std::vector<size_t> stops{0};
+    for (const auto& glyph : analysis.clusters) stops.push_back(glyph.textStart + glyph.textLength);
+
+    size_t nearest = 0;
+    float distance = std::numeric_limits<float>::max();
+    for (const auto& cluster : shaped.clusters) {
+        const size_t end = cluster.sourceStart + cluster.sourceLength;
+        auto stop = std::lower_bound(stops.begin(), stops.end(), cluster.sourceStart);
+        for (; stop != stops.end() && *stop <= end; ++stop) {
+            const float candidate = std::abs(x - edgeX(cluster, *stop));
+            if (candidate <= distance) { distance = candidate; nearest = *stop; }
+        }
+    }
+    return nearest;
 }
 
 TextInput::~TextInput() {
@@ -294,13 +345,7 @@ bool TextInput::onMouseButtonDown(const UIMouseEvent& e) {
     // branch below. We need `_dragAnchorCol` populated BEFORE the
     // double-click check so selectWordAt can scan from the right
     // position.
-    const math::FRectangle b = getWorldBounds();
-    const float localX = e.mousePos.x - (b.minX + kPaddingX);
-    const std::wstring& display = _passwordMode
-        ? std::wstring(_text.size(), L'*') : _text;
-    const size_t colAtClick = columnFromLocalX(
-        _text, display, localX,
-        resolveTextFontSize(getStyleId(), kTextFontSize));
+    const size_t colAtClick = textIndexAt(e.mousePos.x);
     // PR-A3: double-click word select. We only fire this on a SECOND
     // click within kDoubleClickSeconds AND within ±kDoubleClickColSlack
     // columns of the previous click. A first-click that would also
@@ -363,13 +408,7 @@ bool TextInput::onMouseMove(const UIMouseEvent& e) {
         }
     }
     if (!_dragging) return false;
-    const math::FRectangle b = getWorldBounds();
-    const float localX = e.mousePos.x - (b.minX + kPaddingX);
-    const std::wstring& display = _passwordMode
-        ? std::wstring(_text.size(), L'*') : _text;
-    const size_t cur = columnFromLocalX(
-        _text, display, localX,
-        resolveTextFontSize(getStyleId(), kTextFontSize));
+    const size_t cur = textIndexAt(e.mousePos.x);
     const size_t anchor = _dragAnchorCol;
     if (cur < anchor) {
         _selStart = cur;
@@ -710,15 +749,9 @@ void TextInput::onRender(IRenderBackend& renderer) {
         getStyleId(), kTextFontSize);
     const std::wstring displayText =
         _passwordMode ? std::wstring(_text.size(), L'*') : _text;
-    const float textW = measurePrefixWidth(
-        displayText, displayText.size(), &renderer, textFontSize);
+    const auto shaped = shapeFieldText(displayText, textFontSize, &renderer);
     const float innerW = (bounds.maxX - kPaddingX) - (bounds.minX + kPaddingX);
-    float textMinX = bounds.minX + kPaddingX;
-    if (_hAlign == HAlign::Right && textW < innerW) {
-        textMinX = bounds.maxX - kPaddingX - textW;
-    } else if (_hAlign == HAlign::Center && textW < innerW) {
-        textMinX = bounds.minX + kPaddingX + (innerW - textW) * 0.5f;
-    }
+    const float textMinX = textOriginX(bounds, shaped.metrics.width, _hAlign);
 
     if (!displayText.empty() || _hasFocus) {
         math::FRectangle textBounds(
@@ -730,15 +763,30 @@ void TextInput::onRender(IRenderBackend& renderer) {
             if (bsel < a) std::swap(a, bsel);
             if (a > displayText.size()) a = displayText.size();
             if (bsel > displayText.size()) bsel = displayText.size();
-            const float selX0 = textMinX + measurePrefixWidth(
-                displayText, a, &renderer, textFontSize);
-            const float selX1 = textMinX + measurePrefixWidth(
-                displayText, bsel, &renderer, textFontSize);
+            std::vector<std::pair<float, float>> spans;
+            for (const auto& cluster : shaped.clusters) {
+                const size_t begin = std::max(a, cluster.sourceStart);
+                const size_t end = std::min(bsel, cluster.sourceStart + cluster.sourceLength);
+                if (begin >= end) continue;
+                const float x0 = textMinX + edgeX(cluster, begin);
+                const float x1 = textMinX + edgeX(cluster, end);
+                spans.emplace_back(std::min(x0, x1), std::max(x0, x1));
+            }
+            std::sort(spans.begin(), spans.end());
             const float pad = 2.0f;
-            renderer.drawRect(
-                math::FRectangle(selX0, bounds.minY + pad,
-                                 selX1, bounds.maxY - pad),
-                resolveAccentColor(0.45f));
+            const auto selectionColor = resolveAccentColor(0.45f);
+            for (size_t i = 0; i < spans.size();) {
+                const auto [left, firstRight] = spans[i++];
+                float right = firstRight;
+                while (i < spans.size() && spans[i].first <= right + 0.001f) {
+                    right = std::max(right, spans[i++].second);
+                }
+                const float x0 = std::max(bounds.minX + kPaddingX, left);
+                const float x1 = std::min(bounds.maxX - kPaddingX, right);
+                if (x1 > x0) {
+                    renderer.drawRect(math::FRectangle(x0, bounds.minY + pad, x1, bounds.maxY - pad), selectionColor);
+                }
+            }
         }
         const math::FVector4 fallbackTextColor = _readOnly
             ? math::FVector4(0.55f, 0.55f, 0.55f, 1.0f)
@@ -804,11 +852,11 @@ void TextInput::onRender(IRenderBackend& renderer) {
                 ulColor = ws->compositionUnderlineColor;
             }
         }
-        const float ulX = textMinX + measurePrefixWidth(
-            displayText, _caret, &renderer, textFontSize);
+        const float caretX = textMinX + caretOffset(shaped, _caret);
         const float ulW = measurePrefixWidth(
             _compositionPreview, _compositionPreview.size(),
             &renderer, textFontSize);
+        const float ulX = shaped.rightToLeft ? caretX - ulW : caretX;
         const float ulY = bounds.maxY - 3.0f;
         constexpr float ulH = 1.5f;
         renderer.drawRect(
@@ -818,8 +866,7 @@ void TextInput::onRender(IRenderBackend& renderer) {
 
     // Caret — vertical bar at the glyph edge after `_caret` characters.
     if (_hasFocus && _caretVisible) {
-        float cx = textMinX + measurePrefixWidth(
-            displayText, _caret, &renderer, textFontSize);
+        float cx = textMinX + caretOffset(shaped, _caret);
         const float maxCx = bounds.maxX - kPaddingX - kCaretWidth;
         if (cx > maxCx) cx = maxCx;
         if (cx < bounds.minX + kPaddingX) cx = bounds.minX + kPaddingX;

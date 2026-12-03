@@ -88,55 +88,109 @@ void CassowarySolver::clear() {
 void CassowarySolver::solve() {
     if (_constraints.empty()) return;
 
-    constexpr int kMaxIterations = 256;
-    constexpr float kEpsilon = 1e-6f;
+    struct Term { double coeff; ConstraintVar* var; };
+    struct Projection {
+        std::vector<Term> terms;
+        ConstraintOp op;
+        double rhs;
+        double strength;
+        double normSquared = 0.0;
+    };
+    const auto addTerm = [](Projection& row, double coeff, ConstraintVar* var) {
+        const auto existing = std::find_if(row.terms.begin(), row.terms.end(),
+            [&](const Term& value) { return value.var == var; });
+        if (existing == row.terms.end()) row.terms.push_back({coeff, var});
+        else existing->coeff += coeff;
+    };
+    constexpr double kEpsilon = 1e-9;
+    const auto removeZeros = [&](Projection& row) {
+        std::erase_if(row.terms, [&](const Term& term) { return std::abs(term.coeff) <= kEpsilon; });
+    };
+    std::vector<Projection> equations;
+    std::vector<Projection> projections;
+    bool hasSoft = false;
+    for (const auto& entry : _constraints) {
+        const auto& source = entry.c;
+        Projection projection{{}, source.op, source.rhs, std::clamp(source.strength, 0.0f, 1.0f)};
+        for (const auto& term : source.terms) {
+            if (term.var == nullptr) continue;
+            if (term.var->isFixed()) {
+                projection.rhs -= static_cast<double>(term.coeff) * term.var->getValue();
+                continue;
+            }
+            addTerm(projection, term.coeff, term.var);
+        }
+        if (projection.op == ConstraintOp::EQ && projection.strength >= 1.0) {
+            equations.push_back(std::move(projection));
+        } else if (projection.strength > 0) {
+            projections.push_back(std::move(projection));
+        }
+    }
 
-    for (int iter = 0; iter < kMaxIterations; ++iter) {
-        float totalError = 0.0f;
-        for (const auto& sc : _constraints) {
-            const LinearConstraint& c = sc.c;
-            if (c.terms.empty()) continue;
-            float lhs = 0.0f;
-            ConstraintVar* adjustVar = nullptr;
-            float adjustCoeff = 0.0f;
-            for (const auto& term : c.terms) {
-                lhs += term.coeff * term.var->getValue();
-                if (!term.var->isFixed()) {
-                    if (adjustVar == nullptr ||
-                        std::abs(term.coeff) > std::abs(adjustCoeff)) {
-                        adjustVar = term.var;
-                        adjustCoeff = term.coeff;
-                    }
+    // Keep one dependent variable per independent required equality. Soft
+    // stays and required inequalities operate only on the remaining variables.
+    std::vector<Projection> basis;
+    const auto eliminate = [&](Projection& row) {
+        for (const auto& equation : basis) {
+            const auto pivot = std::find_if(row.terms.begin(), row.terms.end(),
+                [&](const Term& term) { return term.var == equation.terms.front().var; });
+            if (pivot == row.terms.end()) continue;
+            const double factor = pivot->coeff;
+            if (factor == 0.0) continue;
+            row.rhs -= factor * equation.rhs;
+            for (const auto& term : equation.terms) addTerm(row, -factor * term.coeff, term.var);
+        }
+        removeZeros(row);
+    };
+    for (auto& equation : equations) {
+        eliminate(equation);
+        if (equation.terms.empty()) continue;
+        const auto pivot = std::max_element(equation.terms.begin(), equation.terms.end(),
+            [](const Term& a, const Term& b) { return std::abs(a.coeff) < std::abs(b.coeff); });
+        std::iter_swap(equation.terms.begin(), pivot);
+        const double divisor = equation.terms.front().coeff;
+        equation.rhs /= divisor;
+        for (auto& term : equation.terms) term.coeff /= divisor;
+        basis.push_back(std::move(equation));
+    }
+    for (auto& row : projections) {
+        eliminate(row);
+        for (const auto& term : row.terms) row.normSquared += term.coeff * term.coeff;
+        hasSoft |= row.strength < 1.0 && row.normSquared > 0.0;
+    }
+
+    constexpr int kMaxIterations = 256;
+    constexpr double kConvergence = 1e-6;
+    const auto solvePass = [&](bool requiredOnly) {
+        for (int iter = 0; iter < kMaxIterations; ++iter) {
+            bool changed = false;
+            for (const auto& row : projections) {
+                if (row.normSquared == 0.0 || (requiredOnly && row.strength < 1.0)) continue;
+                double residual = row.rhs;
+                for (const auto& term : row.terms) {
+                    residual -= static_cast<double>(term.coeff) * term.var->getValue();
+                }
+                if ((row.op == ConstraintOp::LE && residual >= 0.0)
+                    || (row.op == ConstraintOp::GE && residual <= 0.0)) continue;
+                const double delta = residual * row.strength / row.normSquared;
+                for (const auto& term : row.terms) {
+                    const float old = term.var->getValue();
+                    const float next = static_cast<float>(old + delta * term.coeff);
+                    changed |= std::abs(static_cast<double>(next) - old) > kConvergence;
+                    term.var->setValue(next);
                 }
             }
-            float residual = c.rhs - lhs;
-            // Code-review 2026-08-02 #17: the convergence gate used to
-            // clamp the residual to 0 for satisfied LE/GE before summing
-            // into totalError. That meant an already-satisfied LE
-            // contributed 0 to the error budget, so totalError could
-            // fall under kEpsilon even if EQ constraints elsewhere still
-            // had measurable error. Track the unsatisfied portion
-            // (clamped) for the solver's per-iteration adjustment, but
-            // sum the *raw* residual into totalError so EQ error is
-            // always counted. LE/GE error correctly stays at 0 once
-            // satisfied (the raw residual IS already 0 in that case).
-            float clampedResidual = residual;
-            switch (c.op) {
-                case ConstraintOp::EQ: break;
-                case ConstraintOp::LE:
-                    if (clampedResidual >= 0.0f) clampedResidual = 0.0f;
-                    break;
-                case ConstraintOp::GE:
-                    if (clampedResidual <= 0.0f) clampedResidual = 0.0f;
-                    break;
-            }
-            totalError += std::abs(residual);
-            if (adjustVar == nullptr || adjustCoeff == 0.0f) continue;
-            float delta = clampedResidual / adjustCoeff;
-            delta *= c.strength;
-            adjustVar->setValue(adjustVar->getValue() + delta);
+            if (!changed) break;
         }
-        if (totalError < kEpsilon) break;
+    };
+    if (hasSoft) solvePass(false);
+    solvePass(true);
+    for (auto it = basis.rbegin(); it != basis.rend(); ++it) {
+        double value = it->rhs;
+        for (size_t i = 1; i < it->terms.size(); ++i) {
+            value -= it->terms[i].coeff * it->terms[i].var->getValue();
+        }
+        it->terms.front().var->setValue(static_cast<float>(value));
     }
 }
 

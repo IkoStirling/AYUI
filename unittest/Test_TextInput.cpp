@@ -29,6 +29,49 @@ TEST_CASE(textinput_initial_state) {
     CHECK_FALSE(ti.isPasswordMode());
 }
 
+TEST_CASE(textinput_rtl_caret_click_and_selection_share_visual_edges) {
+    MockRenderer renderer;
+    UIManager ui;
+    ui.initialize(&renderer);
+    TextInput input;
+    input.setPosition(FVector2(20, 10));
+    input.setSize(FVector2(180, 30));
+    input.setText(L"\u05d0\u05d1\u05d2");
+    ui.setFocus(&input);
+    const auto caretX = [&](size_t col) {
+        renderer.beginFrame();
+        input.setCaret(col);
+        input.render(renderer);
+        for (const auto& draw : renderer.getDrawCalls()) {
+            if (draw.type == MockRenderer::DrawCall::Type::Rect
+                && draw.bounds.width() == TextInput::kCaretWidth && draw.bounds.minY == 13.0f) {
+                return draw.bounds.minX;
+            }
+        }
+        return -1.0f;
+    };
+    const float head = caretX(0);
+    const float tail = caretX(3);
+    CHECK(head > tail);
+    CHECK_FLOAT_EQ(tail, 26.0f, 1e-3f);
+    CHECK(input.onMouseButtonDown(UIMouseEvent(FVector2(head, 25), 0)));
+    CHECK(input.getCaret() == 0u);
+    CHECK(input.onMouseMove(UIMouseEvent(FVector2(tail, 25), 0)));
+    CHECK(input.getSelectionStart() == 0u);
+    CHECK(input.getSelectionEnd() == 3u);
+    input.onMouseButtonUp(UIMouseEvent(FVector2(tail, 25), 0));
+    input.setSelection(0, 1);
+    renderer.beginFrame();
+    input.render(renderer);
+    bool highlightedAtRight = false;
+    for (const auto& draw : renderer.getDrawCalls()) {
+        if (draw.type == MockRenderer::DrawCall::Type::Rect && draw.bounds.minY == 12.0f) {
+            highlightedAtRight |= draw.bounds.minX > tail && std::abs(draw.bounds.maxX - head) < 1e-3f;
+        }
+    }
+    CHECK(highlightedAtRight);
+}
+
 TEST_CASE(textinput_submits_from_main_and_keypad_enter) {
     MockRenderer renderer;
     UIManager ui;

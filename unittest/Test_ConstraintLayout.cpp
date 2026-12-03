@@ -97,6 +97,36 @@ TEST_CASE(cassowary_solver_soft_stays_lose_to_required) {
     CHECK(w.getValue() >= 50.0f);
 }
 
+TEST_CASE(cassowary_solver_satisfies_both_edges_despite_a_soft_width_stay) {
+    CassowarySolver solver;
+    ConstraintVar left;
+    ConstraintVar width;
+    left.setValue(30.0f);
+    width.setValue(30.0f);
+    solver.addConstraint(makeConstraint({{1, &left}}, ConstraintOp::EQ, 10));
+    solver.addConstraint(makeConstraint({{1, &left}, {1, &width}}, ConstraintOp::EQ, 190));
+    solver.addConstraint(makeConstraint({{1, &width}}, ConstraintOp::EQ, 30, 0.1f));
+    CHECK_FLOAT_EQ(left.getValue(), 30.0f, 1e-3f);
+    solver.solve();
+    CHECK_FLOAT_EQ(left.getValue(), 10.0f, 1e-3f);
+    CHECK_FLOAT_EQ(width.getValue(), 180.0f, 1e-3f);
+}
+
+TEST_CASE(constraint_panel_honors_required_edges_on_both_axes) {
+    ConstraintPanel panel;
+    Button button;
+    panel.setSize(FVector2(200, 100));
+    button.setSize(FVector2(30, 20));
+    panel.addConstraintWidget(&button,
+        {{ParentAnchor::Left, 10}, {ParentAnchor::Right, 10},
+         {ParentAnchor::Top, 5}, {ParentAnchor::Bottom, 5}});
+    panel.performLayout();
+    CHECK_FLOAT_EQ(button.getPosition().x, 10.0f, 1e-3f);
+    CHECK_FLOAT_EQ(button.getPosition().y, 5.0f, 1e-3f);
+    CHECK_FLOAT_EQ(button.getSize().x, 180.0f, 1e-3f);
+    CHECK_FLOAT_EQ(button.getSize().y, 90.0f, 1e-3f);
+}
+
 // ---------- High-level ConstraintPanel ----------
 
 TEST_CASE(constraint_panel_add_widget_returns_distinct_vars) {
