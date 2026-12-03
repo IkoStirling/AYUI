@@ -92,6 +92,64 @@ FVector2 titleBarPoint(DockCard* card) {
 
 TEST_SUITE(AYUI_DockFloat)
 
+TEST_CASE(dock_restore_makes_a_saved_floating_card_visible_again) {
+    DockArea dock;
+    dock.setSize({800, 600});
+    dock.addCard(DockArea::Slot::Center, makeFloatCard("pane", L"Pane"));
+    dock.performLayout();
+    CHECK(dock.floatCard("pane", {100, 110}));
+    const auto saved = dock.serializeDockTree();
+    CHECK(dock.setCardVisible("pane", false, DockArea::Slot::Center));
+    auto* card = dock.findCard("pane");
+    CHECK(card != nullptr && !card->isVisible());
+    CHECK(dock.applyDockTree(saved));
+    CHECK(card != nullptr && card->isVisible());
+    CHECK(dock.getOverlay()->getFloatingCardCount() == 1u);
+}
+
+TEST_CASE(dock_rejecting_disabled_slot_keeps_the_source_float) {
+    DockArea dock;
+    dock.setSize({800, 600});
+    dock.setSlotWeight(DockArea::Slot::Top, 1e-6f);
+    dock.addCard(DockArea::Slot::Center, makeFloatCard("pane", L"Pane"));
+    dock.performLayout();
+    CHECK(dock.floatCard("pane", {100, 110}));
+    auto* card = dock.findCard("pane");
+    CHECK_NOT_NULL(card);
+    if (!card) return;
+    CHECK(!dock.dockCard("pane", DockArea::Slot::Top));
+    CHECK(dock.findCard("pane") == card);
+    CHECK(card->getParent() == dock.getOverlay());
+    CHECK(dock.getOverlay()->getFloatingCardCount() == 1u);
+    if (card->getParent() == nullptr) delete card;
+}
+
+TEST_CASE(dock_drop_in_the_left_revive_strip_matches_the_preview) {
+    DockFixture f;
+    auto dock = std::make_unique<DockArea>();
+    dock->setSize({800, 600});
+    dock->setSlotWeight(DockArea::Slot::Top, 1e-6f);
+    dock->setSlotWeight(DockArea::Slot::Bottom, 1e-6f);
+    f.ui.getOverlayRoot()->addChildExternal(dock.get());
+    dock->addCard(DockArea::Slot::Center, makeFloatCard("center", L"Center"));
+    dock->addCard(DockArea::Slot::Right, makeFloatCard("to_move", L"To move"));
+    dock->performLayout();
+    auto* card = dock->findCard("to_move");
+    CHECK_NOT_NULL(card);
+    if (!card) return;
+    CHECK(simulateTitleBarClick(card, titleBarPoint(card)));
+    f.ui.onMouseMove(4, 302);
+    f.ui.render();
+    bool leftPreview = false;
+    for (const auto& call : f.backend.getDrawCalls()) {
+        leftPreview |= call.type == MockRenderer::DrawCall::Type::Text && call.text == L"Left";
+    }
+    CHECK(leftPreview);
+    f.ui.onMouseButtonUp(4, 302, 0);
+    CHECK(dock->getCardCount(DockArea::Slot::Left) == 1u);
+    CHECK(dock->getCard(DockArea::Slot::Left, 0) == card);
+    CHECK(dock->getCardCount(DockArea::Slot::Center) == 1u);
+}
 // -------------------------------------------------------------------------
 // 1. Float a card via drop on overlay area (K-INV-D3-1 same-slot no-op
 //    already covered separately; this is the cross-region transition)

@@ -8,6 +8,7 @@
 #include "AYUI/DockTrace.h"
 #include "AYUI/DockTabGroup.h"
 #include "AYUI/DockJsonHandle.h"
+#include <array>
 #include <functional>
 #include <memory>
 #include <string>
@@ -411,6 +412,7 @@ private:
     // slot (mid / Center) absorbs any resize.
     void syncTemplateIfPristine(const math::FVector2& size);
     void applyTemplateGeometry(const math::FVector2& size);
+    std::array<float, 4> templateSideSizes(const math::FVector2& size) const;
     bool templateSizesMatchDerived(const math::FVector2& size) const;
     // Push effectiveSlotMinSize into BoxSlotLimits on each pinned leaf
     // so SplitterHandle drags honor DockArea mins (not only the global

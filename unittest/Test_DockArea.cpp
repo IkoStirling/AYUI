@@ -443,6 +443,26 @@ TEST_CASE(test_dock_area_slot_weight_override) {
     CHECK_FLOAT_EQ(dock.getSlotMinSize(DockArea::Slot::Left), 120.0f, 1e-5f);
 }
 
+TEST_CASE(test_dock_pristine_side_slot_rescales_after_viewport_resize) {
+    DockArea dock;
+    dock.setSize({800, 600});
+    auto left = std::make_unique<DockCard>();
+    left->setId("left");
+    auto center = std::make_unique<DockCard>();
+    center->setId("center");
+    dock.addCard(DockArea::Slot::Left, std::move(left));
+    dock.addCard(DockArea::Slot::Center, std::move(center));
+    dock.performLayout();
+    auto* card = dock.findCard("left");
+    CHECK_NOT_NULL(card);
+    if (!card) return;
+    const float width = card->getWidth();
+    dock.setSize({1600, 600});
+    dock.performLayout();
+    CHECK(width > 0);
+    CHECK_FLOAT_EQ(card->getWidth(), width * 2, 1e-3f);
+}
+
 TEST_CASE(dock_and_tile_labels_elide_only_at_grapheme_boundaries) {
     struct WidthInCodeUnits : MockRenderer {
         TextMetrics measureText(const std::wstring& text, int, float) const override {

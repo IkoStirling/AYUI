@@ -1012,9 +1012,15 @@ DockArea::DockArea() {
             return;
         }
 
-        // Phase-3 tree dispatch: deepest leaf under the cursor.
+        const DropTarget target = resolveDropTarget(dropPos);
+        if (target.kind == DropKind::Slot) {
+            redockAt(card, dropPos);
+            markBoundsDirty();
+            return;
+        }
+        // Preview and commit agree on the tree leaf and its drop zone.
         DockTabGroup* srcLeaf = isDocked ? findLeafOfCard(card) : nullptr;
-        DockTabGroup* dstLeaf = hitTestTree(dropPos);
+        DockTabGroup* dstLeaf = target.leaf;
 
         dockTrace(
             "[dock] onDrop dock=%s card=%s src=%s dst=%s pos=(%.1f,%.1f) "
@@ -1026,7 +1032,7 @@ DockArea::DockArea() {
             _overlay ? _overlay->getFloatingCardCount() : 0u);
 
         if (dstLeaf != nullptr) {
-            const TreeDropZone zone = resolveTreeDropZone(dstLeaf, dropPos);
+            const TreeDropZone zone = target.zone;
             if (srcLeaf == dstLeaf) {
                 // Join on own leaf → NO-OP. Edge with ≥2 tabs tears the
                 // active tab into a new split (Gallery multi-tab Center).
@@ -1734,11 +1740,7 @@ bool DockArea::dockCard(const std::string& cardId, Slot target) {
         return false;       // not on the overlay — nothing to dock
     }
 
-    // Detach from overlay (does NOT delete — see
-    // DockOverlay::removeFloatingCard).
-    _overlay->removeFloatingCard(card);
-
-    // K-INV-D3-7: overlay → slot via adoptCard (joins as a tab).
+    // adoptCard validates the destination before removing the floating card.
     return adoptCard(target, card);
 }
 
@@ -2593,11 +2595,11 @@ void DockArea::collapseEmptySidePinnedLeaves() {
 }
 
 void DockArea::syncTemplateIfPristine(const math::FVector2& size) {
-    if (!_templateBuilt) {
+    if (!_templateBuilt || _rootNode == nullptr) {
         return;
     }
     if (_templateSynced
-        && (_structureEpoch > 0 || !templateSizesMatchDerived(size))) {
+        && (_structureEpoch > 0 || !templateSizesMatchDerived(_rootNode->getSize()))) {
         // A splitter drag (or any manual sizing) made the slot sizes
         // sticky — never clobber them. The fill slot absorbs any
         // resize (VS Code behaviour). Phase-3 structure edits
@@ -2638,22 +2640,7 @@ void DockArea::applyPinnedSlotMinLimits() {
     }
 }
 
-void DockArea::applyTemplateGeometry(const math::FVector2& size) {
-    VBox* root = dynamic_cast<VBox*>(_rootNode);
-    if (root == nullptr) {
-        return;
-    }
-    HBox* mid = nullptr;
-    for (Widget* c : root->getChildren()) {
-        if (auto* h = dynamic_cast<HBox*>(c)) {
-            mid = h;
-            break;
-        }
-    }
-    if (mid == nullptr) {
-        return;
-    }
-
+std::array<float, 4> DockArea::templateSideSizes(const math::FVector2& size) const {
     const float w = std::max(0.0f, size.x);
     const float h = std::max(0.0f, size.y);
     const float wts[5] = {
@@ -2696,8 +2683,6 @@ void DockArea::applyTemplateGeometry(const math::FVector2& size) {
             r.rightW = std::max(r.rightW, std::min(minR, room - r.leftW));
         }
     }
-    r.centerW = std::max(0.0f, w - r.leftW - r.rightW);
-
     if (minT > 0.0f) {
         r.topH = std::max(r.topH, minT);
     }
@@ -2709,32 +2694,42 @@ void DockArea::applyTemplateGeometry(const math::FVector2& size) {
         r.topH *= scale;
         r.botH *= scale;
     }
-    r.midH = std::max(0.0f, h - r.topH - r.botH);
-    r.midY = r.topH;
+    return {r.topH, r.botH, r.leftW, r.rightW};
+}
+
+void DockArea::applyTemplateGeometry(const math::FVector2& size) {
+    auto* root = dynamic_cast<VBox*>(_rootNode);
+    if (root == nullptr) return;
+    HBox* mid = nullptr;
+    for (Widget* child : root->getChildren()) {
+        if ((mid = dynamic_cast<HBox*>(child)) != nullptr) break;
+    }
+    if (mid == nullptr) return;
+    const auto [topH, bottomH, leftW, rightW] = templateSideSizes(size);
 
     // Walk panel + splitter slots: [Top, V-split]*, mid, [V-split, Bottom]*
     // and [Left, H-split]*, Center, [H-split, Right]*. Skip splitters;
     // leave mid / Center at size 0 (fill).
     int idx = 0;
     if (_rootLeaves[(int)Slot::Top] != nullptr) {
-        root->setSlotSize(idx++, r.topH);
+        root->setSlotSize(idx++, topH);
         ++idx;   // vertical splitter under Top
     }
     root->setSlotSize(idx++, 0.0f);   // mid is the vertical fill slot
     if (_rootLeaves[(int)Slot::Bottom] != nullptr) {
         ++idx;   // vertical splitter above Bottom
-        root->setSlotSize(idx++, r.botH);
+        root->setSlotSize(idx++, bottomH);
     }
 
     idx = 0;
     if (_rootLeaves[(int)Slot::Left] != nullptr) {
-        mid->setSlotSize(idx++, r.leftW);
+        mid->setSlotSize(idx++, leftW);
         ++idx;   // horizontal splitter after Left
     }
     mid->setSlotSize(idx++, 0.0f);   // Center is the horizontal fill slot
     if (_rootLeaves[(int)Slot::Right] != nullptr) {
         ++idx;   // horizontal splitter before Right
-        mid->setSlotSize(idx++, r.rightW);
+        mid->setSlotSize(idx++, rightW);
     }
 
     applyPinnedSlotMinLimits();
@@ -2742,7 +2737,7 @@ void DockArea::applyTemplateGeometry(const math::FVector2& size) {
     dockTrace(
         "[dock] applyTemplateGeometry dock=%s size=%.0fx%.0f "
         "topH=%.1f botH=%.1f leftW=%.1f rightW=%.1f\n",
-        getId().c_str(), w, h, r.topH, r.botH, r.leftW, r.rightW);
+        getId().c_str(), size.x, size.y, topH, bottomH, leftW, rightW);
 }
 
 bool DockArea::templateSizesMatchDerived(const math::FVector2& size) const {
@@ -2761,23 +2756,18 @@ bool DockArea::templateSizesMatchDerived(const math::FVector2& size) const {
         return false;
     }
 
-    const float w = std::max(0.0f, size.x);
-    const float h = std::max(0.0f, size.y);
-    const float wts[5] = {
-        effectiveWeight(*this, Slot::Top),
-        effectiveWeight(*this, Slot::Bottom),
-        effectiveWeight(*this, Slot::Left),
-        effectiveWeight(*this, Slot::Right),
-        effectiveWeight(*this, Slot::Center),
+    const auto [topH, bottomH, leftW, rightW] = templateSideSizes(size);
+    const auto matches = [&](const BoxBase& box, int slot, Slot side, float derived) {
+        const auto* leaf = _rootLeaves[static_cast<int>(side)];
+        return !leaf->isVisible() || std::fabs(box.slotSize(slot) - derived) <= kTemplateEpsilon;
     };
-    const SlotRegions r = computeSlotRegions(w, h, wts);
 
     // Walk the slots in the same order applyTemplateGeometry writes
     // them (skipping splitter slots). Any panel mismatch (splitter
     // drag) makes the geometry sticky.
     int idx = 0;
     if (_rootLeaves[(int)Slot::Top] != nullptr) {
-        if (std::fabs(root->slotSize(idx) - r.topH) > kTemplateEpsilon) {
+        if (!matches(*root, idx, Slot::Top, topH)) {
             return false;
         }
         ++idx;
@@ -2789,14 +2779,14 @@ bool DockArea::templateSizesMatchDerived(const math::FVector2& size) const {
     ++idx;
     if (_rootLeaves[(int)Slot::Bottom] != nullptr) {
         ++idx;   // vertical splitter above Bottom
-        if (std::fabs(root->slotSize(idx) - r.botH) > kTemplateEpsilon) {
+        if (!matches(*root, idx, Slot::Bottom, bottomH)) {
             return false;
         }
     }
 
     idx = 0;
     if (_rootLeaves[(int)Slot::Left] != nullptr) {
-        if (std::fabs(mid->slotSize(idx) - r.leftW) > kTemplateEpsilon) {
+        if (!matches(*mid, idx, Slot::Left, leftW)) {
             return false;
         }
         ++idx;
@@ -2808,7 +2798,7 @@ bool DockArea::templateSizesMatchDerived(const math::FVector2& size) const {
     ++idx;
     if (_rootLeaves[(int)Slot::Right] != nullptr) {
         ++idx;   // horizontal splitter before Right
-        if (std::fabs(mid->slotSize(idx) - r.rightW) > kTemplateEpsilon) {
+        if (!matches(*mid, idx, Slot::Right, rightW)) {
             return false;
         }
     }
@@ -3032,6 +3022,7 @@ bool DockArea::applyDockTree(const std::string& jsonStr) {
                     fj.value("x", 0.0f), fj.value("y", 0.0f)));
                 c->setSize(math::FVector2(
                     fj.value("w", 320.0f), fj.value("h", 220.0f)));
+                c->setVisible(true);
                 _overlay->addFloatingCard(c);
             }
         }
@@ -3064,6 +3055,7 @@ bool DockArea::applyDockTree(const std::string& jsonStr) {
             }
             const float off = 24.0f + 16.0f * static_cast<float>(k % 8);
             c->setPosition(math::FVector2(off, off));
+            c->setVisible(true);
             _overlay->addFloatingCard(c);
             ++k;
         }
