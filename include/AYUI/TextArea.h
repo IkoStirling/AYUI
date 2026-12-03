@@ -257,6 +257,8 @@ private:
     float visualLineWidth(IRenderBackend* backend = nullptr) const;
     size_t visualCaretRow(const std::vector<VisualLine>& visual) const;
     void scrollCaretIntoView();
+    friend class UIManager;
+    bool queryTextGeometry(AccessibilityTextQuery& query);
     int effectiveFontSize() const noexcept;
     float gutterWidth(IRenderBackend* backend = nullptr) const;
     float textStartX(IRenderBackend* backend = nullptr) const;

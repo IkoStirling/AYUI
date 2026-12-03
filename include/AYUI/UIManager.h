@@ -220,6 +220,7 @@ public:
                                     AccessibilityAction action);
     bool setAccessibilityNumericValue(uint64_t nodeId, double value);
     bool setAccessibilityTextSelection(uint64_t nodeId, size_t start, size_t end);
+    bool queryAccessibilityText(uint64_t nodeId, AccessibilityTextQuery& query);
 
     // =====================================================================
     // Phase A — DropdownManager (S2): PopupLayer API.

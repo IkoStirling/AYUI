@@ -1296,6 +1296,75 @@ void TextArea::scrollCaretIntoView() {
     if (delta.x != 0.0f || delta.y != 0.0f) _scrollView->scrollBy(delta);
 }
 
+bool TextArea::queryTextGeometry(AccessibilityTextQuery& query) {
+    if (_document == nullptr || _scrollView == nullptr) return false;
+    using Kind = AccessibilityTextQuery::Kind;
+    const auto origin = _document->getWorldBounds().getMin();
+    const auto clip = _scrollView->getClientRect();
+    if (query.kind == Kind::Point) {
+        const math::FVector2 nearest(std::clamp(query.point.x, clip.minX, clip.maxX),
+            std::clamp(query.point.y, clip.minY, clip.maxY));
+        int line = 0;
+        int col = 0;
+        hitTestDocumentPosition(nearest - origin, line, col);
+        query.start = query.end = textAreaOffset(_lines, line, col);
+        return true;
+    }
+
+    const auto& rows = buildVisualLines(visualLineWidth());
+    if (query.kind == Kind::Scroll) {
+        const size_t offset = query.alignTop || query.end <= query.start ? query.start : query.end - 1;
+        const auto [line, col] = textAreaPosition(_lines, offset);
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const auto& row = rows[i];
+            if (row.logicalLine != line || col < row.startCol) continue;
+            if (col >= row.endCol && i + 1 < rows.size() && rows[i + 1].logicalLine == line) continue;
+            const float y = origin.y + kPaddingY + static_cast<float>(i) * _lineHeight;
+            const float delta = query.alignTop ? y - clip.minY : y + _lineHeight - clip.maxY;
+            if (delta != 0.0f) _scrollView->scrollBy(math::FVector2(0, delta));
+            break;
+        }
+        return true;
+    }
+
+    std::vector<size_t> lineOffsets(_lines.size());
+    for (size_t i = 1; i < _lines.size(); ++i) {
+        lineOffsets[i] = lineOffsets[i - 1] + _lines[i - 1].size() + 1u;
+    }
+    const float textX = origin.x + textStartX();
+    const int fontSize = effectiveFontSize();
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const auto& row = rows[i];
+        const float top = origin.y + kPaddingY + static_cast<float>(i) * _lineHeight;
+        const float y0 = std::max(top, clip.minY);
+        const float y1 = std::min(top + _lineHeight, clip.maxY);
+        if (y1 <= y0) continue;
+        const size_t base = lineOffsets[row.logicalLine];
+        const auto& text = _lines[row.logicalLine];
+        if (query.kind == Kind::VisibleRange) {
+            int first = row.startCol;
+            int last = row.endCol;
+            if (clip.minX > textX) {
+                first = columnFromRangeX(text, first, last, clip.minX - textX, fontSize);
+            }
+            last = columnFromRangeX(text, row.startCol, last, clip.maxX - textX, fontSize);
+            if (last < first || (last == first && row.startCol != row.endCol)) continue;
+            if (!query.hasVisibleRange) query.start = base + first;
+            query.end = base + last;
+            query.hasVisibleRange = true;
+            continue;
+        }
+
+        const size_t begin = std::max(query.start, base + row.startCol);
+        const size_t end = std::min(query.end, base + row.endCol);
+        if (begin >= end) continue;
+        const float x0 = std::max(clip.minX, textX + measureRangeWidth(text, row.startCol, begin - base, fontSize));
+        const float x1 = std::min(clip.maxX, textX + measureRangeWidth(text, row.startCol, end - base, fontSize));
+        if (x1 > x0) query.bounds.emplace_back(x0, y0, x1, y1);
+    }
+    return true;
+}
+
 int TextArea::effectiveFontSize() const noexcept {
     // Keep the historical line-height-to-font-size mapping used by drawing,
     // but make it the single source of truth for rendering, wrapping,

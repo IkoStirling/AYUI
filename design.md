@@ -436,6 +436,8 @@ List 语义。
 - 公共文本 API 以 `std::wstring` 为主，以匹配 Windows 文本/IME 路径。
 - TextArea 使用实际内容视口计算软换行，键盘移动会将光标所在行滚入视口。软换行处按 End
   时，光标停留在当前视觉行的末尾。
+- Windows UI Automation 通过同一个 TextArea 视觉行投影做点命中、范围矩形、可见范围和滚动；
+  几何查询与滚动在控件所属的 UI 线程执行。
 - loader 和 serializer 必须进行真实 UTF-8 ↔ wide conversion，禁止用 iterator 逐字节窄化/拓宽。
 - `I18n` 表格式为 `{ key: { language: translation } }`；缺少当前语言时回退到 `en`，再缺失时返回 key/default。
 - `ui.` 前缀由 `isI18nKey` 识别，loader 只有在设置了 I18n 时才解析。

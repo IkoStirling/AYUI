@@ -76,6 +76,18 @@ struct AccessibilityTextSpan {
     std::wstring target;
 };
 
+// Text geometry is resolved on the UI owner's thread in world logical units.
+struct AccessibilityTextQuery {
+    enum class Kind { Point, Bounds, VisibleRange, Scroll };
+    Kind kind;
+    size_t start = 0;
+    size_t end = 0;
+    math::FVector2 point{};
+    bool alignTop = false;
+    bool hasVisibleRange = false;
+    std::vector<math::FRectangle> bounds;
+};
+
 enum AccessibilityState : uint32_t {
     AccessibilityState_None          = 0,
     AccessibilityState_Enabled       = 1u << 0,

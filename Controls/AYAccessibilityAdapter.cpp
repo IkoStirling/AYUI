@@ -154,7 +154,7 @@ void appendChanges(const FlatAccessibilityTree& oldTree,
 
 constexpr UINT kAccessibilityActionMessage = WM_APP + 0x35A;
 
-enum class NativeActionKind : uint8_t { Semantic, Numeric, TextSelection };
+enum class NativeActionKind : uint8_t { Semantic, Numeric, TextSelection, TextGeometry };
 
 struct NativeActionRequest {
     NativeActionKind kind = NativeActionKind::Semantic;
@@ -163,6 +163,7 @@ struct NativeActionRequest {
     double value = 0.0;
     size_t textStart = 0;
     size_t textEnd = 0;
+    AccessibilityTextQuery* textQuery = nullptr;
     bool result = false;
 };
 
@@ -258,6 +259,31 @@ struct WindowsAccessibilityState {
         return request.result;
     }
 
+    bool queryText(uint64_t id, AccessibilityTextQuery& query) {
+        UIManager* target = nullptr;
+        HWND targetWindow = nullptr;
+        DWORD targetThread = 0;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!alive) return false;
+            target = manager;
+            targetWindow = window;
+            targetThread = ownerThread;
+        }
+        if (target == nullptr) return false;
+        if (::GetCurrentThreadId() == targetThread) {
+            return target->queryAccessibilityText(id, query);
+        }
+        if (targetWindow == nullptr || !::IsWindow(targetWindow)) return false;
+        NativeActionRequest request;
+        request.kind = NativeActionKind::TextGeometry;
+        request.nodeId = id;
+        request.textQuery = &query;
+        ::SendMessageW(targetWindow, kAccessibilityActionMessage,
+                       reinterpret_cast<WPARAM>(&request), 0);
+        return request.result;
+    }
+
     UiaRect screenBounds(const math::FRectangle& bounds) const {
         HWND targetWindow = nullptr;
         float targetScale = 1.0f;
@@ -276,6 +302,20 @@ struct WindowsAccessibilityState {
         out.height = std::max(0.0, static_cast<double>(bounds.maxY - bounds.minY)
                                   * targetScale);
         return out;
+    }
+
+    math::FVector2 logicalPoint(UiaPoint point) const {
+        HWND targetWindow = nullptr;
+        float targetScale = 1.0f;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            targetWindow = window;
+            targetScale = scale;
+        }
+        POINT origin{0, 0};
+        if (targetWindow != nullptr) ::ClientToScreen(targetWindow, &origin);
+        return math::FVector2(static_cast<float>((point.x - origin.x) / targetScale),
+                              static_cast<float>((point.y - origin.y) / targetScale));
     }
 
     uint64_t hitTest(double x, double y) const {
@@ -806,10 +846,16 @@ public:
         *value = nullptr;
         FlatAccessibilityNode record;
         if (!_state || !_state->getNode(_nodeId, record)) return UIA_E_ELEMENTNOTAVAILABLE;
-        *value = ::SafeArrayCreateVector(VT_UNKNOWN, 0, 1);
+        AccessibilityTextQuery query{AccessibilityTextQuery::Kind::VisibleRange};
+        if (!_state->queryText(_nodeId, query)) {
+            query.hasVisibleRange = (record.node.states & AccessibilityState_Offscreen) == 0;
+            query.end = record.node.text.size();
+        }
+        *value = ::SafeArrayCreateVector(VT_UNKNOWN, 0, query.hasVisibleRange ? 1 : 0);
         if (*value == nullptr) return E_OUTOFMEMORY;
+        if (!query.hasVisibleRange) return S_OK;
         IUnknown* range = static_cast<ITextRangeProvider*>(new WindowsUiaTextRangeProvider(
-            _state, _nodeId, 0, record.node.text.size()));
+            _state, _nodeId, query.start, query.end));
         LONG index = 0;
         const HRESULT hr = ::SafeArrayPutElement(*value, &index, range);
         range->Release();
@@ -830,6 +876,13 @@ public:
         *value = nullptr;
         FlatAccessibilityNode record;
         if (!_state || !_state->getNode(_nodeId, record)) return UIA_E_ELEMENTNOTAVAILABLE;
+        AccessibilityTextQuery query{AccessibilityTextQuery::Kind::Point};
+        query.point = _state->logicalPoint(point);
+        if (!std::isfinite(query.point.x) || !std::isfinite(query.point.y)) return E_INVALIDARG;
+        if (_state->queryText(_nodeId, query)) {
+            *value = new WindowsUiaTextRangeProvider(_state, _nodeId, query.start, query.end);
+            return S_OK;
+        }
         const UiaRect bounds = _state->screenBounds(record.node.bounds);
         const double ratio = bounds.width <= 0.0 ? 0.0
             : std::clamp((point.x - bounds.left) / bounds.width, 0.0, 1.0);
@@ -1061,15 +1114,27 @@ HRESULT STDMETHODCALLTYPE WindowsUiaTextRangeProvider::GetBoundingRectangles(
     *value = nullptr;
     AccessibilityNode node;
     if (!readNode(node)) return UIA_E_ELEMENTNOTAVAILABLE;
-    *value = ::SafeArrayCreateVector(VT_R8, 0, _start == _end ? 0 : 4);
+    AccessibilityTextQuery query{AccessibilityTextQuery::Kind::Bounds};
+    query.start = _start;
+    query.end = _end;
+    if (_start != _end && !_state->queryText(_nodeId, query)
+        && (node.states & AccessibilityState_Offscreen) == 0) {
+        query.bounds.push_back(node.bounds);
+    }
+    *value = ::SafeArrayCreateVector(VT_R8, 0, static_cast<ULONG>(query.bounds.size() * 4u));
     if (*value == nullptr) return E_OUTOFMEMORY;
-    if (_start == _end) return S_OK;
-    const UiaRect bounds = _state->screenBounds(node.bounds);
-    const double values[] = {bounds.left, bounds.top, bounds.width, bounds.height};
-    for (LONG i = 0; i < 4; ++i) {
-        double entry = values[i];
-        const HRESULT hr = ::SafeArrayPutElement(*value, &i, &entry);
-        if (FAILED(hr)) return hr;
+    LONG index = 0;
+    for (const auto& rect : query.bounds) {
+        const UiaRect bounds = _state->screenBounds(rect);
+        for (double entry : {bounds.left, bounds.top, bounds.width, bounds.height}) {
+            const HRESULT hr = ::SafeArrayPutElement(*value, &index, &entry);
+            if (FAILED(hr)) {
+                ::SafeArrayDestroy(*value);
+                *value = nullptr;
+                return hr;
+            }
+            ++index;
+        }
     }
     return S_OK;
 }
@@ -1157,8 +1222,15 @@ HRESULT STDMETHODCALLTYPE WindowsUiaTextRangeProvider::AddToSelection() {
 HRESULT STDMETHODCALLTYPE WindowsUiaTextRangeProvider::RemoveFromSelection() {
     return UIA_E_NOTSUPPORTED;
 }
-HRESULT STDMETHODCALLTYPE WindowsUiaTextRangeProvider::ScrollIntoView(BOOL) {
-    return S_OK;
+HRESULT STDMETHODCALLTYPE WindowsUiaTextRangeProvider::ScrollIntoView(BOOL alignTop) {
+    AccessibilityNode node;
+    if (!readNode(node)) return UIA_E_ELEMENTNOTAVAILABLE;
+    AccessibilityTextQuery query{AccessibilityTextQuery::Kind::Scroll};
+    query.start = std::min(_start, node.text.size());
+    query.end = std::min(_end, node.text.size());
+    query.alignTop = alignTop != FALSE;
+    return _state->queryText(_nodeId, query) || node.role != AccessibilityRole::TextArea
+        ? S_OK : UIA_E_NOTSUPPORTED;
 }
 HRESULT STDMETHODCALLTYPE WindowsUiaTextRangeProvider::GetChildren(SAFEARRAY** value) {
     if (value == nullptr) return E_POINTER;
@@ -1273,6 +1345,8 @@ public:
                 } else if (request->kind == NativeActionKind::TextSelection) {
                     request->result = _manager.setAccessibilityTextSelection(
                         request->nodeId, request->textStart, request->textEnd);
+                } else if (request->kind == NativeActionKind::TextGeometry && request->textQuery) {
+                    request->result = _manager.queryAccessibilityText(request->nodeId, *request->textQuery);
                 } else {
                     request->result = _manager.performAccessibilityAction(
                         request->nodeId, request->action);

@@ -485,4 +485,13 @@ bool UIManager::setAccessibilityTextSelection(uint64_t nodeId,
     return false;
 }
 
+bool UIManager::queryAccessibilityText(uint64_t nodeId, AccessibilityTextQuery& query) {
+    Widget* widget = findNode(_root, nodeId);
+    if (widget == nullptr) widget = findNode(_overlayRoot, nodeId);
+    auto* area = dynamic_cast<TextArea*>(widget);
+    if (area == nullptr || !area->isVisible() || area->isAccessibilityHidden()) return false;
+    const ActiveScope scope(this);
+    return area->queryTextGeometry(query);
+}
+
 } // namespace ayt::ui
